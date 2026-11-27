@@ -1,0 +1,45 @@
+gitea:
+  description: Gitea database, repositories, configuration and repository backups
+  services:
+  - name: ai-stand_gitea
+    namespace: ai-stand
+    stopOrder: 10
+    nodeSlot: AI01
+  - name: ai-stand_gitea-postgresql
+    namespace: ai-stand
+    stopOrder: 20
+    nodeSlot: AI01
+  paths:
+  - nodeSlot: AI01
+    path: gitea-data
+    mode: '0750'
+    uid: 10000
+    gid: 20000
+    create:
+    - gitea
+    - gitea/data
+    - gitea/config
+    - gitea/postgres
+    - gitea/backups
+  - nodeSlot: AI02
+    path: ai-stand-data/git-keys
+    mode: '0700'
+    uid: 0
+    gid: 0
+    create:
+    - coder
+  secretFilesToReset:
+  - authentik-gitea-client-secret
+  - gitea-postgres-password
+  - gitea-reconcile-api-token
+  preserveSecretFiles:
+  - authentik-gitea-client-secret
+  dockerSecretsToRemove:
+  - ai-stand-gitea-postgres-password
+  - ai-stand-authentik-gitea-client-secret
+  dependencies:
+  - authentik
+  reprepareStages:
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=component NAME=gitea
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=reconcile NAME=gitea
+  - make tests INSTALLATION=@installation@ SCOPE=component NAME=gitea

@@ -1,0 +1,38 @@
+---
+- name: Inspect the destination image ref before transfer
+  ansible.builtin.command:
+    argv:
+      - docker
+      - --host
+      - unix:///var/run/docker.sock
+      - image
+      - inspect
+      - --format
+      - "{% raw %}{{.Id}}{% endraw %}"
+      - "{{ ai_stand_required_image.ref }}"
+  delegate_to: "{{ ai_stand_required_image.node }}"
+  register: ai_stand_distribution_inspect
+  changed_when: false
+  failed_when: >-
+    (ai_stand_distribution_inspect.rc != 0 and
+     'No such image' not in ai_stand_distribution_inspect.stderr and 'No such object' not in ai_stand_distribution_inspect.stderr) or
+    (ai_stand_distribution_inspect.rc == 0 and ai_stand_distribution_inspect.stdout != ai_stand_image_id)
+
+- name: Stream the exact tag and image ID through the controller
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - -B
+      - "{{ role_path }}/controller_transfer.py"
+      - --source
+      - "{{ ai_stand_profile.nodes[ai_stand_image_source].sshUser }}@{{ ai_stand_profile.nodes[ai_stand_image_source].address }}"
+      - --destination
+      - "{{ ai_stand_profile.nodes[ai_stand_required_image.node].sshUser }}@{{ ai_stand_profile.nodes[ai_stand_required_image.node].address }}"
+      - --runtime
+      - "{{ ai_stand_runtime }}"
+      - "{{ ai_stand_required_image.ref }}"
+      - "{{ ai_stand_image_id }}"
+  delegate_to: localhost
+  become: false
+  when: ai_stand_distribution_inspect.rc != 0 and ai_stand_required_image.node != ai_stand_image_source
+  changed_when: true

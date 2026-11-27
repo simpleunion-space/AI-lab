@@ -1,0 +1,71 @@
+ai_stand_images:
+  compose:
+    CERTBOT_IMAGE: docker.io/certbot/certbot:v5.10.0
+    AI_STAND_BASE_IMAGE: ghcr.io/simpleunion/base:2026.11.27-upgrade1
+    AI_STAND_DIAGNOSTIC_IMAGE: ghcr.io/kukurusik/ai-stand-diagnostic:2026.11.27-upgrade1
+    AI_STAND_SSO_BROWSER_IMAGE: ai-stand-checks-playwright:1.65.2
+    NGINX_BASE_IMAGE: ai-stand-nginx-base:1.30.8-upgrade1
+    NGINX_VERSION: 1.30.8
+    NGINX_SWARM_IMAGE: ai-stand-nginx:2026.11.27-upgrade1
+    AUTHENTIK_IMAGE: ghcr.io/kukurusik/ai-stand-authentik:2026.11.27-upgrade1
+    AUTHENTIK_CONFIGURATOR_IMAGE: ghcr.io/kukurusik/ai-stand-authentik-configurator:2026.11.27-upgrade2
+    AUTHENTIK_POSTGRES_IMAGE: docker.io/library/postgres:18.7-alpine
+    AUTHENTIK_REDIS_IMAGE: docker.io/library/redis:8.12.0-alpine
+    AGENTGATEWAY_IMAGE: cr.agentgateway.dev/agentgateway:v1.7.0
+    AGENTGATEWAY_POSTGRES_IMAGE: docker.io/library/postgres:18.7-alpine
+    LLAMACPP01_RUNTIME_IMAGE: ghcr.io/kukurusik/ai-stand-llamacpp:2026.11.27-2-amd-gfx1151
+    LLAMACPP02_RUNTIME_IMAGE: ghcr.io/kukurusik/ai-stand-llamacpp:2026.11.27-2-amd-gfx1103
+    OPENWEBUI_IMAGE: ghcr.io/open-webui/open-webui:v0.13.5
+    OPENCLAW_IMAGE: ai-stand-openclaw:2026.11.27-upgrade3-pinned-input
+    OPENCLAW_DOCKER_SANDBOX_IMAGE: openclaw-sandbox:bookworm-slim-2026.11.27-upgrade1
+    OPENCLAW_SSH_SANDBOX_IMAGE: ai-stand-openclaw-ssh-sandbox:2026.11.27-upgrade2
+    OPENCLAW_EMBEDDING_VERIFIER_IMAGE: ai-stand-openclaw-embedding-verifier:2026.11.27-upgrade3-pinned-input
+    MODEL_ACCESS_AUTHORIZER_IMAGE: ai-stand-model-access-authorizer:2026.11.27-upgrade1
+    CODER_IMAGE: ai-stand-coder:2.38.11-upgrade1
+    CODER_POSTGRES_IMAGE: docker.io/library/postgres:18.7-alpine
+    GITEA_IMAGE: docker.gitea.com/gitea:28.4.0-rootless
+    GITEA_POSTGRES_IMAGE: docker.io/library/postgres:18.7-alpine
+    PORTAINER_IMAGE: portainer/portainer-ce:2.45.4
+    PORTAINER_AGENT_IMAGE: portainer/agent:2.45.4
+    DOCKER_SOCKET_PROXY_IMAGE: ghcr.io/tecnativa/docker-socket-proxy:lts@sha256:be1ac64f33bd82043beb504822a17ba6b71668ea1ad7cf51a9a01d27bb7ab047
+    JIRA_READONLY_MCP_IMAGE: ai-stand-jira-readonly-mcp:2026.11.27-upgrade1
+    CONFLUENCE_READONLY_MCP_IMAGE: ai-stand-confluence-readonly-mcp:2026.11.27-upgrade1
+    IMAP_READONLY_MCP_IMAGE: ai-stand-imap-readonly-mcp:2026.11.27-upgrade1
+    WEBDAV_READONLY_MCP_IMAGE: ai-stand-webdav-readonly-mcp:2026.11.27-upgrade1
+    EXCHANGE_READONLY_MCP_IMAGE: ai-stand-exchange-readonly-mcp:2026.11.27-upgrade1
+    CODER_VERSION: 2.38.11
+    GITEA_VERSION: 28.4.0
+    AUTHENTIK_VERSION: 2026.8.7
+    OPENCLAW_VERSION: 2026.11.10
+  reconcile:
+    nginx-reconcile: ghcr.io/kukurusik/ai-stand-nginx-reconcile:2026.11.27-upgrade1
+    certbot-reconcile: ghcr.io/kukurusik/ai-stand-certbot-reconcile:2026.11.27-upgrade1
+    agentgateway-reconcile: ghcr.io/kukurusik/ai-stand-mcp-reconcile:2026.11.27-upgrade1
+    llama-cpp-reconcile: ghcr.io/kukurusik/ai-stand-llama-cpp-reconcile:2026.11.27-upgrade1
+    openwebui-reconcile: ghcr.io/kukurusik/ai-stand-openwebui-reconcile:2026.11.27-upgrade1
+    openclaw-reconcile: ghcr.io/kukurusik/ai-stand-openclaw-reconcile:2026.11.27-upgrade1
+    coder-reconcile: ghcr.io/kukurusik/ai-stand-coder-reconcile:2026.11.27-upgrade1
+    gitea-reconcile: ai-stand-gitea-reconcile:2026.11.27-upgrade1
+    jira-mcp-reconcile: ghcr.io/kukurusik/ai-stand-mcp-reconcile:2026.11.27-upgrade1
+    confluence-mcp-reconcile: ghcr.io/kukurusik/ai-stand-mcp-reconcile:2026.11.27-upgrade1
+    imap-mcp-reconcile: ghcr.io/kukurusik/ai-stand-mcp-reconcile:2026.11.27-upgrade1
+    webdav-mcp-reconcile: ghcr.io/kukurusik/ai-stand-mcp-reconcile:2026.11.27-upgrade1
+    exchange-mcp-reconcile: ghcr.io/kukurusik/ai-stand-mcp-reconcile:2026.11.27-upgrade1
+    portainer-reconcile: ghcr.io/kukurusik/ai-stand-portainer-reconcile:2026.11.27-upgrade1
+ai_stand_mcp_registry_images: {}
+ai_stand_mcp_local_images:
+  jira-mcp:
+    reference: ai-stand-jira-readonly-mcp:local-121830926ceb7d7723655f17996aaf272589886e22cfb26452eead6650b59f9d
+    image_id: sha256:121830926ceb7d7723655f17996aaf272589886e22cfb26452eead6650b59f9d
+  confluence-mcp:
+    reference: ai-stand-confluence-readonly-mcp:local-f8c19d2053e501b68a732c1d1381bd71721be1bdd8387feb2d9fe3b1acfda7fc
+    image_id: sha256:f8c19d2053e501b68a732c1d1381bd71721be1bdd8387feb2d9fe3b1acfda7fc
+  imap-mcp:
+    reference: ai-stand-imap-readonly-mcp:local-1b98b2f22b026dec8f888505107dcdd69ac640124f42cc4da035f88b9251946e
+    image_id: sha256:1b98b2f22b026dec8f888505107dcdd69ac640124f42cc4da035f88b9251946e
+  webdav-mcp:
+    reference: ai-stand-webdav-readonly-mcp:local-6df6bbc68790abb718965d01495d821098a5e6a61749e272ccaf18f9f00a74f4
+    image_id: sha256:6df6bbc68790abb718965d01495d821098a5e6a61749e272ccaf18f9f00a74f4
+  exchange-mcp:
+    reference: ai-stand-exchange-readonly-mcp:local-43269a68d71491da2eb019105f576c98725824f65c5c88550449e66e7ddb4c7b
+    image_id: sha256:43269a68d71491da2eb019105f576c98725824f65c5c88550449e66e7ddb4c7b

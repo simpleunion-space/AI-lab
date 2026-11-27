@@ -1,0 +1,87 @@
+# Component definition; service names and specifications retain the existing ai-stand stack contract.
+# Swarm Nginx publishes through the routing mesh. One global service keeps the
+# public virtual hosts and OpenClaw tenant ingress on a single config.
+services:
+  nginx:
+    image: ${NGINX_SWARM_IMAGE:?NGINX_SWARM_IMAGE is required}
+    user: "0:${CERTBOT_GROUP_ID:?CERTBOT_GROUP_ID is required}"
+    entrypoint: ["/usr/local/sbin/ai-stand-nginx-entrypoint"]
+    environment:
+      CERTBOT_DATA: /certbot
+      CERT_DOMAIN: ${CERT_DOMAIN:?CERT_DOMAIN is required}
+      NGINX_CERT_PROBE_HOST: ${OPENCLAW_HOST:?OPENCLAW_HOST is required}
+      OPENCLAW_ROUTE_URL: http://openclaw-route-map:8088/v1/openclaw/routes
+    read_only: true
+    cap_drop: [ALL]
+    # Swarm Stack ignores Compose security_opt. Keep only the capabilities
+    # needed by the root master; workers drop to www-data in nginx.conf.
+    cap_add: [NET_BIND_SERVICE, CHOWN, SETUID, SETGID]
+    volumes:
+      - type: bind
+        source: ${CERTBOT_DATA:?CERTBOT_DATA is required}
+        target: /certbot
+        read_only: true
+      - type: bind
+        source: ${NGINX_STATE_DIR:?NGINX_STATE_DIR is required}
+        target: /run/nginx-state
+      - type: bind
+        source: ${OPENCLAW_TENANT_ROUTE_DIR:?OPENCLAW_TENANT_ROUTE_DIR is required}
+        target: /etc/nginx/tenant-routes
+      - type: bind
+        source: ${NGINX_SWARM_CONFIG_PATH:?NGINX_SWARM_CONFIG_PATH is required}
+        target: /etc/nginx/conf.d/ai-stand.conf
+        read_only: true
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/authentik-data/icons
+        target: /srv/ai-stand/icons
+        read_only: true
+      - type: tmpfs
+        target: /run
+        tmpfs: {size: 16777216, mode: 0o755}
+      - type: tmpfs
+        target: /var/cache/nginx
+        tmpfs: {size: 67108864, mode: 0o755}
+      - type: tmpfs
+        target: /var/log/nginx
+        tmpfs: {size: 16777216, mode: 0o755}
+    ports:
+      - target: 80
+        published: ${NGINX_HTTP_PUBLISHED_PORT:-80}
+        protocol: tcp
+        mode: ingress
+      - target: 443
+        published: ${NGINX_HTTPS_PUBLISHED_PORT:-443}
+        protocol: tcp
+        mode: ingress
+    networks:
+      ai-ingress: {}
+      ai-proxy-authentik: {}
+      ai-openclaw-route-config:
+        aliases: [openclaw-route-ingress]
+    stop_grace_period: 10s
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, http://127.0.0.1:8080/_ai-stand-health]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    deploy:
+      mode: global
+      labels:
+        ai-stand.openclaw-ingress: "true"
+      placement:
+        constraints: [node.role == manager]
+      restart_policy: {condition: any, delay: 5s}
+      update_config: {parallelism: 1, delay: 10s, failure_action: rollback, monitor: 1m, order: stop-first}
+      rollback_config: {parallelism: 1, delay: 10s, monitor: 1m, order: stop-first}
+
+networks:
+  ai-ingress:
+    external: true
+    name: ${AI_STAND_NETWORK_INGRESS:?AI_STAND_NETWORK_INGRESS is required}
+  ai-proxy-authentik:
+    external: true
+    name: ${AI_STAND_NETWORK_PROXY_AUTHENTIK:?AI_STAND_NETWORK_PROXY_AUTHENTIK is required}
+  ai-openclaw-route-config:
+    external: true
+    name: ${AI_STAND_NETWORK_OPENCLAW_ROUTE:?AI_STAND_NETWORK_OPENCLAW_ROUTE is required}

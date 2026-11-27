@@ -1,0 +1,40 @@
+name: ai-lab
+
+services:
+  build:
+    build:
+      context: ../..
+      dockerfile: tools/docker/Dockerfile
+    working_dir: /workspace
+    command: ["python", "-B", "tools/scripts/build.py"]
+    environment:
+      INSTALLATION: ${INSTALLATION:?Укажите INSTALLATION}
+      SCOPE: ${SCOPE:-full}
+      NAME: ${NAME:-}
+      RUN_ID: ${RUN_ID:-}
+      RELEASE_ROOT: ${RELEASE_ROOT:-}
+      SSH_AUTH_SOCK: /run/setup-agent.sock
+      SSH_SETUP_PUBLIC_KEY: /run/setup.pub
+      SSH_KNOWN_HOSTS: /run/setup_known_hosts
+    volumes:
+      - ../..:/workspace:ro
+      - type: bind
+        source: ${SSH_AUTH_SOCK:?Нужен сокет SSH-agent для setup}
+        target: /run/setup-agent.sock
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SSH_SETUP_PUBLIC_KEY:?Укажите путь к setup.pub}
+        target: /run/setup.pub
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${SSH_KNOWN_HOSTS:?Укажите путь к known_hosts}
+        target: /run/setup_known_hosts
+        read_only: true
+        bind:
+          create_host_path: false
+    tmpfs:
+      - /workspace/.tmp

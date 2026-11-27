@@ -1,0 +1,29 @@
+---
+- name: Verify a readable backup before portainer publication
+  ansible.builtin.include_role:
+    name: backup
+  vars:
+    ai_stand_backup_component: portainer
+
+- name: Publish portainer
+  ansible.builtin.include_role:
+    name: swarm
+    tasks_from: publish
+  vars:
+    ai_stand_publication_scope: component
+    ai_stand_publication_name: portainer
+
+- name: Apply Portainer OAuth integration using the protected host settings
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -B
+      - "{{ ai_stand_runtime }}/components/portainer/configure_authentik.py"
+      - --storage
+      - "{{ (ai_stand_profile.nodes[ai_stand_profile.owners.portainer].storage | default(ai_stand_profile.storage)).root }}"
+      - --authentik
+      - "https://{{ ai_stand_profile.domains.authentik }}"
+      - --portainer
+      - "https://{{ ai_stand_profile.domains.portainer }}"
+  delegate_to: "{{ ai_stand_profile.owners.portainer }}"
+  changed_when: false

@@ -1,0 +1,14 @@
+---
+- name: Verify a readable backup before llama-cpp publication
+  ansible.builtin.include_role:
+    name: backup
+  vars:
+    ai_stand_backup_component: llama-cpp
+
+- name: Publish llama-cpp
+  ansible.builtin.include_role:
+    name: swarm
+    tasks_from: publish
+  vars:
+    ai_stand_publication_scope: component
+    ai_stand_publication_name: llama-cpp

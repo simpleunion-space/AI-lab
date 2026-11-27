@@ -1,0 +1,49 @@
+ai_stand_models:
+  inference:
+    accelerator: amd
+    requireMigrationReceipt: true
+    chat:
+      model: qwen/qwen3.8-27b
+      quantization: Q4_K_M
+      contextLength: 262144
+      contextCandidates:
+      - 262144
+      - 131072
+      - 65536
+      - 32768
+      - 24576
+      - 16384
+      - 8192
+      - 4096
+      parallel: 1
+    embedding:
+      model: qwen3-embedding-8b
+      quantization: Q4_K_M
+      contextLength: 32768
+      contextCandidates:
+      - 32768
+    instances:
+      chat-primary:
+        node: ai01
+        service: llamacpp01
+        role: chat
+        data: llamacpp-data/llamacpp01
+      embedding-primary:
+        node: ai02
+        service: llamacpp02
+        role: embedding
+        data: llamacpp-data/llamacpp02
+      chat-secondary:
+        node: ai01
+        service: llamacpp-chat-secondary
+        role: chat
+        data: llamacpp-data/instances/chat-secondary
+ai_stand_runtime_slots:
+  chat-primary:
+    imageVariable: LLAMACPP01_RUNTIME_IMAGE
+    legacyGfxVariable: AI01_ROCM_GFX_VERSION
+    reconcileService: llama-cpp-reconcile
+  embedding-primary:
+    imageVariable: LLAMACPP02_RUNTIME_IMAGE
+    legacyGfxVariable: AI02_ROCM_GFX_VERSION
+    reconcileService: llama-cpp-reconcile-ai02

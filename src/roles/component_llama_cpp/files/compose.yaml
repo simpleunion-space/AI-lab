@@ -1,0 +1,191 @@
+# Component definition; service names and specifications retain the existing ai-stand stack contract.
+x-common-environment: &common-environment
+  HOME: /home/ai
+  IM_GID: "20000"
+  IM_TZ: "${IM_TZ:?IM_TZ is required}"
+  IM_UID: "10000"
+
+x-embedding-model-environment: &embedding-model-environment
+  # A separate embeddings-only process with fixed pooling/normalization.
+  LLAMACPP_ROLE: embedding
+  LLAMACPP_MODEL_ID: ${LLAMACPP_EMBEDDING_MODEL_ID:?model reconcile must supply an embedding model ID}
+  LLAMACPP_MODEL_PATH: ${LLAMACPP_EMBEDDING_MODEL_PATH:?model reconcile must supply an embedding model path}
+  LLAMACPP_MODEL_SHA256: ${LLAMACPP_EMBEDDING_MODEL_SHA256:?model reconcile must supply an embedding artifact hash}
+  LLAMACPP_CONTEXT_LENGTH: ${LLAMACPP_EMBEDDING_CONTEXT_LENGTH:?model reconcile must supply an embedding context}
+  LLAMACPP_MODEL_CATALOG_FINGERPRINT: ${LLAMACPP_MODEL_CATALOG_FINGERPRINT:?model reconcile must supply a model generation}
+  LLAMACPP_EMBEDDING_DIMENSIONS: ${LLAMACPP_EMBEDDING_DIMENSIONS:?model reconcile must supply embedding dimensions}
+  LLAMACPP_MODELS_DIR: /models
+  LLAMACPP_STATE_DIR: /state
+  LLAMACPP_PORT: "1234"
+  LLAMACPP_REQUIRED_QUANT: ${LLAMACPP_EMBEDDING_QUANTIZATION:?model reconcile must supply embedding quantization}
+  LLAMACPP_PARALLEL: "1"
+  LLAMACPP_BATCH_SIZE: "512"
+  LLAMACPP_UBATCH_SIZE: "512"
+  LLAMACPP_POOLING: last
+  LLAMACPP_FLASH_ATTN: "off"
+  LLAMACPP_CACHE_TYPE_K: f16
+  LLAMACPP_CACHE_TYPE_V: f16
+
+x-ai-security: &ai-security
+  cap_drop:
+    - ALL
+  cap_add:
+    - CHOWN
+    - DAC_OVERRIDE
+    - SETGID
+    - SETUID
+  security_opt:
+    - no-new-privileges:true
+
+x-ai-rollback: &ai-rollback
+  parallelism: 1
+  delay: 10s
+  monitor: 3h5m
+  order: stop-first
+
+# Model values are supplied by the model workflow after it validates the
+# artifact, target node, GPU device and owner permissions. A structural deployment must
+# preserve an existing runtime. Do not add fallback model IDs here: an
+# installation without a verified desired bundle must not start a model.
+# `failure_action: continue` also prevents Swarm from silently restoring an
+# earlier model after a long load failure; model workflow owns readiness and
+# rollback decisions.
+x-ai-update-no-rollback: &ai-update-no-rollback
+  parallelism: 1
+  delay: 10s
+  failure_action: continue
+  monitor: 3h5m
+  order: stop-first
+
+services:
+  llamacpp01:
+    <<: *ai-security
+    image: ${LLAMACPP01_RUNTIME_IMAGE:?LLAMACPP01_RUNTIME_IMAGE is required}
+    user: "10000:20000"
+    # Override startup privileges from the shared root-entrypoint anchor.
+    # Native model runtimes already start with their final non-root identity.
+    cap_add: []
+    # Supplementary GPU groups are reconciled via the native Swarm API;
+    # its legacy Compose parser cannot represent group_add.
+    read_only: true
+    environment:
+      <<: *common-environment
+      LLAMACPP_ROLE: chat
+      LLAMACPP_MODEL_ID: ${LLAMACPP_CHAT_MODEL_ID:?model reconcile must supply a chat model ID}
+      LLAMACPP_MODEL_PATH: ${LLAMACPP_CHAT_MODEL_PATH:?model reconcile must supply a chat model path}
+      LLAMACPP_MODEL_SHA256: ${LLAMACPP_CHAT_MODEL_SHA256:?model reconcile must supply a chat artifact hash}
+      LLAMACPP_PROJECTOR_PATH: ${LLAMACPP_CHAT_PROJECTOR_PATH:-}
+      LLAMACPP_PROJECTOR_SHA256: ${LLAMACPP_CHAT_PROJECTOR_SHA256:-}
+      LLAMACPP_MODEL_CATALOG_FINGERPRINT: ${LLAMACPP_MODEL_CATALOG_FINGERPRINT:?model reconcile must supply a model generation}
+      LLAMACPP_CONTEXT_LENGTH: ${LLAMACPP_CHAT_CONTEXT_LENGTH:?model reconcile must supply a chat context}
+      LLAMACPP_REQUIRED_QUANT: ${LLAMACPP_CHAT_QUANTIZATION:?model reconcile must supply chat quantization}
+      LLAMACPP_PARALLEL: "1"
+      LLAMACPP_BATCH_SIZE: "512"
+      LLAMACPP_UBATCH_SIZE: "512"
+      LLAMACPP_FLASH_ATTN: "on"
+      LLAMACPP_CACHE_TYPE_K: f16
+      LLAMACPP_CACHE_TYPE_V: f16
+      AMD_VISIBLE_DEVICES: ${AMD_VISIBLE_DEVICES-all}
+      NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES-all}
+      NVIDIA_DRIVER_CAPABILITIES: ${NVIDIA_DRIVER_CAPABILITIES-compute,utility}
+      AI_SUPPLEMENTAL_GIDS: ${LLAMACPP_SUPPLEMENTAL_GIDS-44:993}
+      LLAMACPP_ACCELERATOR: ${LLAMACPP_ACCELERATOR-cpu}
+      LLAMACPP_GPU_LAYERS: ${LLAMACPP_GPU_LAYERS-0}
+      LLAMACPP_REQUIRE_GPU: ${LLAMACPP_REQUIRE_GPU-0}
+      LLAMACPP_MODELS_DIR: /models
+      LLAMACPP_STATE_DIR: /state
+      LLAMACPP_PORT: "1234"
+    volumes:
+      # A typed mount survives Compose -> Swarm canonical serialization.
+      # ROCm creates temporary runtime artifacts even on a read-only rootfs.
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          size: 67108864
+          mode: 01777
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/llamacpp-data/llamacpp01/models
+        target: /models
+        read_only: true
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/llamacpp-data/llamacpp01/state
+        target: /state
+    networks:
+      ai-models-backend:
+        aliases: [llamacpp01]
+    stop_grace_period: 1m
+    healthcheck:
+      test: [CMD, /usr/local/bin/llamacpp-healthcheck.sh]
+      interval: 30s
+      timeout: 30s
+      retries: 5
+      start_period: 20m
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints: [node.labels.ai-stand.llamacpp01 == true]
+      restart_policy:
+        condition: any
+        delay: 30s
+      update_config: *ai-update-no-rollback
+      rollback_config: *ai-rollback
+
+  llamacpp02:
+    <<: *ai-security
+    image: ${LLAMACPP02_RUNTIME_IMAGE:?LLAMACPP02_RUNTIME_IMAGE is required}
+    user: "10000:20000"
+    cap_add: []
+    read_only: true
+    environment:
+      <<: [*common-environment, *embedding-model-environment]
+      AMD_VISIBLE_DEVICES: ${AMD_VISIBLE_DEVICES-all}
+      NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES-all}
+      NVIDIA_DRIVER_CAPABILITIES: ${NVIDIA_DRIVER_CAPABILITIES-compute,utility}
+      AI_SUPPLEMENTAL_GIDS: ${LLAMACPP_SUPPLEMENTAL_GIDS-44:993}
+      LLAMACPP_ACCELERATOR: ${LLAMACPP_ACCELERATOR-cpu}
+      LLAMACPP_GPU_LAYERS: ${LLAMACPP_GPU_LAYERS-0}
+      LLAMACPP_REQUIRE_GPU: ${LLAMACPP_REQUIRE_GPU-0}
+    volumes:
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          size: 67108864
+          mode: 01777
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/llamacpp-data/llamacpp02/models
+        target: /models
+        read_only: true
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/llamacpp-data/llamacpp02/state
+        target: /state
+    networks:
+      ai-models-backend:
+        aliases: [llamacpp02]
+    stop_grace_period: 1m
+    healthcheck:
+      test: [CMD, /usr/local/bin/llamacpp-healthcheck.sh]
+      interval: 30s
+      timeout: 30s
+      retries: 5
+      start_period: 20m
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints: [node.labels.ai-stand.llamacpp02 == true]
+      restart_policy:
+        condition: any
+        delay: 30s
+      update_config: *ai-update-no-rollback
+      rollback_config: *ai-rollback
+
+
+networks:
+  ai-models-backend:
+    driver: overlay
+    attachable: false
+    driver_opts:
+      encrypted: "true"
+  # Agentgateway reaches only the non-privileged model-access authorizer on
+  # this encrypted internal network. It is separate from tenant data nets.

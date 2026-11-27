@@ -1,0 +1,339 @@
+# Component definition; service names and specifications retain the existing ai-stand stack contract.
+x-authentik-environment: &authentik-environment
+  AI_WRITABLE_PATHS: /data:/templates
+  # Kept in sync by hand with the Authentik bootstrap account configuration,
+  # references this same address to recognize akadmin as Portainer's OIDC
+  # admin - the two aren't derived from one another, same kind of gotcha as
+  # TECH_PORTS/install_docker_user_helper()'s own hardcoded port list.
+  AUTHENTIK_BOOTSTRAP_EMAIL: authentik@ai-stand.local
+  AUTHENTIK_BOOTSTRAP_PASSWORD: file:///run/secrets/ai-stand-authentik-bootstrap-password
+  AUTHENTIK_BOOTSTRAP_TOKEN: file:///run/secrets/ai-stand-authentik-bootstrap-token
+  # Kept in sync by hand with the Authentik maintenance bootstrap username,
+  # used to display/reference the same account (e.g. credentials tooling) - not
+  # derived from one another, same kind of gotcha as AUTHENTIK_BOOTSTRAP_EMAIL
+  # above.
+  AUTHENTIK_BOOTSTRAP_USERNAME: akadmin
+  AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+  AUTHENTIK_HOST_BROWSER: https://authentik.local
+  # authentik 2026.5+ defaults this to the IPv6 wildcard [::]; ai-core is IPv4-only
+  # (EnableIPv6=false), so leaving the default would risk the port never binding at all.
+  AUTHENTIK_LISTEN__HTTP: "0.0.0.0:9000"
+  # authentik 2026.8+ accepts forwarded headers only from the installation's
+  # dedicated Nginx-to-Authentik overlay plus the legacy host-Nginx bridge.
+  # The exact overlay CIDR is supplied by the installation profile.
+  AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS: "${AUTHENTIK_TRUSTED_PROXY_CIDRS:?installation must set AUTHENTIK_TRUSTED_PROXY_CIDRS}"
+  AUTHENTIK_POSTGRESQL__HOST: authentik-postgresql
+  AUTHENTIK_POSTGRESQL__NAME: authentik
+  AUTHENTIK_POSTGRESQL__PASSWORD: file:///run/secrets/ai-stand-authentik-postgres-password
+  AUTHENTIK_POSTGRESQL__USER: authentik
+  AUTHENTIK_REDIS__HOST: authentik-redis
+  AUTHENTIK_SECRET_KEY: file:///run/secrets/ai-stand-authentik-secret-key
+  IM_GID: "20000"
+  IM_TZ: "${IM_TZ:?IM_TZ is required}"
+  IM_UID: "10000"
+
+x-ai-security: &ai-security
+  cap_drop:
+    - ALL
+  cap_add:
+    - CHOWN
+    - DAC_OVERRIDE
+    - SETGID
+    - SETUID
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  authentik-postgresql:
+    image: ${AUTHENTIK_POSTGRES_IMAGE:?AUTHENTIK_POSTGRES_IMAGE is required}
+    user: "10000:20000"
+    environment:
+      POSTGRES_DB: authentik
+      POSTGRES_PASSWORD_FILE: /run/secrets/ai-stand-authentik-postgres-password
+      POSTGRES_USER: authentik
+      TZ: "${IM_TZ:?IM_TZ is required}"
+    secrets:
+      - source: ai-stand-authentik-postgres-password
+        target: ai-stand-authentik-postgres-password
+        mode: 0444
+    volumes:
+      # postgres 18's image dropped the old /var/lib/postgresql/data convention in favor
+      # of a single mount at /var/lib/postgresql, under which it manages its own
+      # major-version-specific subdirectory (pg_ctlcluster-style) - mounting at the old
+      # "data" path makes the entrypoint refuse to start (treats it as leftover pre-18 data).
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/authentik-data/postgresql
+        target: /var/lib/postgresql
+    networks:
+      ai-core:
+        aliases:
+          - authentik-postgresql
+          - authentik-db
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U authentik -d authentik
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 5m
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.ai-stand.authentik == true
+      restart_policy:
+        condition: any
+        delay: 10s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+        monitor: 2m
+        order: stop-first
+      rollback_config:
+        parallelism: 1
+        delay: 10s
+        monitor: 2m
+        order: stop-first
+
+  authentik-redis:
+    image: ${AUTHENTIK_REDIS_IMAGE:?AUTHENTIK_REDIS_IMAGE is required}
+    user: "10000:20000"
+    command:
+      - redis-server
+      - --save
+      - "60"
+      - "1"
+      - --loglevel
+      - warning
+    volumes:
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/authentik-data/redis
+        target: /data
+    networks:
+      ai-core:
+        aliases:
+          - authentik-redis
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 5m
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.ai-stand.authentik == true
+      restart_policy:
+        condition: any
+        delay: 10s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+        monitor: 2m
+        order: stop-first
+      rollback_config:
+        parallelism: 1
+        delay: 10s
+        monitor: 2m
+        order: stop-first
+
+  authentik-server:
+    <<: *ai-security
+    # CAP_FOWNER: `ak healthcheck` (this service's own Docker HEALTHCHECK
+    # command) chmod's /data on every invocation - confirmed live 2026-09-13,
+    # the first restart under cap_drop: ALL (just added by this same audit)
+    # failed every single health check with "chmod: changing permissions of
+    # '/data': Operation not permitted", leaving the service stuck in
+    # "starting" forever (the container itself runs and serves real traffic
+    # fine - only the discrete healthcheck exec fails). Same root cause and
+    # same fix as openclaw-gateway's own CAP_FOWNER below.
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
+      - FOWNER
+    image: ${AUTHENTIK_IMAGE:?AUTHENTIK_IMAGE is required}
+    command:
+      - ak
+      - server
+    environment: *authentik-environment
+    secrets:
+      - source: ai-stand-authentik-secret-key
+        target: ai-stand-authentik-secret-key
+        mode: 0444
+      - source: ai-stand-authentik-postgres-password
+        target: ai-stand-authentik-postgres-password
+        mode: 0444
+      - source: ai-stand-authentik-bootstrap-token
+        target: ai-stand-authentik-bootstrap-token
+        mode: 0444
+      - source: ai-stand-authentik-bootstrap-password
+        target: ai-stand-authentik-bootstrap-password
+        mode: 0444
+    volumes:
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/authentik-data/server/data
+        target: /data
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/authentik-data/server/templates
+        target: /templates
+    ports:
+      - target: 9000
+        published: 19001
+        protocol: tcp
+        mode: host
+    networks:
+      ai-core:
+        aliases:
+          - authentik
+          - authentik-server
+      ai-proxy-authentik:
+        aliases:
+          - authentik-proxy
+      ai-ingress: {}
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+        - CMD
+        - ak
+        - healthcheck
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 5m
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.ai-stand.authentik == true
+      restart_policy:
+        condition: any
+        delay: 10s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+        monitor: 10m
+        order: stop-first
+      rollback_config:
+        parallelism: 1
+        delay: 10s
+        monitor: 10m
+        order: stop-first
+
+  authentik-worker:
+    <<: *ai-security
+    # CAP_FOWNER: same reasoning as authentik-server above - `ak healthcheck`
+    # chmod's /data regardless of which `ak` subcommand the container itself
+    # runs, confirmed to hit this worker identically.
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
+      - FOWNER
+    image: ${AUTHENTIK_IMAGE:?AUTHENTIK_IMAGE is required}
+    command:
+      - ak
+      - worker
+    environment: *authentik-environment
+    secrets:
+      - source: ai-stand-authentik-secret-key
+        target: ai-stand-authentik-secret-key
+        mode: 0444
+      - source: ai-stand-authentik-postgres-password
+        target: ai-stand-authentik-postgres-password
+        mode: 0444
+      - source: ai-stand-authentik-bootstrap-token
+        target: ai-stand-authentik-bootstrap-token
+        mode: 0444
+      - source: ai-stand-authentik-bootstrap-password
+        target: ai-stand-authentik-bootstrap-password
+        mode: 0444
+    volumes:
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/authentik-data/server/data
+        target: /data
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/authentik-data/server/templates
+        target: /templates
+    networks:
+      ai-core:
+        aliases:
+          - authentik-worker
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+        - CMD
+        - ak
+        - healthcheck
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 5m
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.ai-stand.authentik == true
+      restart_policy:
+        condition: any
+        delay: 10s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+        monitor: 10m
+        order: stop-first
+      rollback_config:
+        parallelism: 1
+        delay: 10s
+        monitor: 10m
+        order: stop-first
+
+  # One native server per role and node; exact profile-selected Q4/Q8 files are mounted read-only.
+
+networks:
+  ai-ingress:
+    driver: overlay
+    attachable: false
+    internal: true
+    driver_opts:
+      encrypted: "true"
+  # Authentik trusts forwarded headers only from this dedicated overlay.
+  # Nginx uses the network-scoped `authentik-proxy` alias so requests cannot
+  # accidentally reach Authentik through the broader application ingress.
+  ai-proxy-authentik:
+    driver: overlay
+    attachable: false
+    internal: true
+    driver_opts:
+      encrypted: "true"
+  # OpenClaw reconcile publishes only its non-secret route map to ingress.
+  ai-core:
+    driver: overlay
+    attachable: true
+    driver_opts:
+      encrypted: "true"
+
+secrets:
+  ai-stand-authentik-postgres-password:
+    external: true
+  ai-stand-authentik-secret-key:
+    external: true
+  ai-stand-authentik-bootstrap-token:
+    external: true
+  ai-stand-authentik-bootstrap-password:
+    external: true

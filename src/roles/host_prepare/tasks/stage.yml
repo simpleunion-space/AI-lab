@@ -1,0 +1,24 @@
+---
+- name: Inspect the controller-managed transfer root
+  ansible.builtin.stat:
+    path: "{{ ai_stand_profile.deployment.tempRoot }}"
+    follow: false
+  register: ai_stand_transfer_root
+
+- name: Require a protected transfer root
+  ansible.builtin.assert:
+    that:
+      - >-
+        not ai_stand_transfer_root.stat.exists or
+        (ai_stand_transfer_root.stat.isdir and not ai_stand_transfer_root.stat.islnk and
+         ai_stand_transfer_root.stat.uid == 0 and ai_stand_transfer_root.stat.mode == '0700')
+    fail_msg: "Existing transfer root is unsafe. Keep it intact and review its owner and type."
+
+- name: Provision the protected transfer root
+  ansible.builtin.file:
+    path: "{{ ai_stand_profile.deployment.tempRoot }}"
+    owner: root
+    group: root
+    mode: "0700"
+    state: directory
+  when: not ai_stand_transfer_root.stat.exists

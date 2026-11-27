@@ -1,0 +1,14 @@
+---
+- name: Verify a readable backup before jira-mcp publication
+  ansible.builtin.include_role:
+    name: backup
+  vars:
+    ai_stand_backup_component: jira-mcp
+
+- name: Publish jira-mcp
+  ansible.builtin.include_role:
+    name: swarm
+    tasks_from: publish
+  vars:
+    ai_stand_publication_scope: component
+    ai_stand_publication_name: jira-mcp

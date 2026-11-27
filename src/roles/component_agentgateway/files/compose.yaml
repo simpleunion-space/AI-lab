@@ -1,0 +1,323 @@
+# Component definition; service names and specifications retain the existing ai-stand stack contract.
+x-ai-update: &ai-update
+  parallelism: 1
+  delay: 10s
+  failure_action: rollback
+  monitor: 3h5m
+  order: stop-first
+
+x-ai-rollback: &ai-rollback
+  parallelism: 1
+  delay: 10s
+  monitor: 3h5m
+  order: stop-first
+
+# llamacpp01, llamacpp02 and openclaw-gateway get their active model swapped out-of-band by
+# apply-model-profile.sh's model-apply (a docker service update after the
+# fact, not a compose-declared value) - a large model can legitimately keep
+# crash-looping for a while under real load without that meaning the *update*
+# itself was bad. failure_action: rollback would otherwise silently revert
+# a model selection back to whatever was running before model-apply (observed
+# 2026-09-05: looks exactly like "restarting the container switched back to
+# the small model"). continue + the services' own restart_policy just keeps
+# retrying with the current (large) model instead.
+services:
+  agentgateway-postgres:
+    # Backs agentgateway's own request-log/analytics database
+    # (config.logging.database in agentgateway/config.yaml, "request log
+    # database is not configured" otherwise). Same image/version as this
+    # stack's other Postgres instances (authentik-postgresql) for consistency.
+    image: ${AGENTGATEWAY_POSTGRES_IMAGE:?AGENTGATEWAY_POSTGRES_IMAGE is required}
+    user: "10000:20000"
+    environment:
+      POSTGRES_DB: agentgateway
+      POSTGRES_PASSWORD_FILE: /run/secrets/ai-stand-agentgateway-postgres-password
+      POSTGRES_USER: agentgateway
+      TZ: "${IM_TZ:?IM_TZ is required}"
+    secrets:
+      - source: ai-stand-agentgateway-postgres-password
+        target: ai-stand-agentgateway-postgres-password
+        mode: 0444
+    volumes:
+      # postgres 18 manages its own major-version-specific subdirectory
+      # under a single /var/lib/postgresql mount - see the identical note
+      # on authentik-postgresql above.
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/agentgateway-data/postgres
+        target: /var/lib/postgresql
+    networks:
+      ai-core:
+        aliases:
+          - agentgateway-postgres
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U agentgateway -d agentgateway
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 5m
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        # Same label as agentgateway itself (below) - required so this
+        # service's node-local bind-mount always co-locates with the one
+        # app that talks to it.
+        constraints:
+          - node.labels.ai-stand.agentgateway == true
+      restart_policy:
+        condition: any
+        delay: 10s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+        monitor: 2m
+        order: stop-first
+      rollback_config:
+        parallelism: 1
+        delay: 10s
+        monitor: 2m
+        order: stop-first
+
+  agentgateway:
+    image: ${AGENTGATEWAY_IMAGE:?AGENTGATEWAY_IMAGE is required}
+    # Without an explicit -f, agentgateway's default /config auto-discovery
+    # mode requires the /config DIRECTORY itself to be writable (it wants to
+    # be able to generate a default config + SQLite db there if none
+    # exists) - confirmed live: "/config exists but is not writable; make
+    # it writable, pass --file, or pass --config". That directory is just a
+    # mountpoint Docker created to hold the read-only file bind-mounted
+    # below, owned by root and not writable by this image's non-root
+    # runtime user - and it should stay that way (this file is IaC, see its
+    # own header and config.storage.mode: readOnly). -f switches to
+    # explicit-single-file mode, which only needs read access to the file
+    # itself.
+    command: ["-f", "/config/config.yaml"]
+    # Overrides the image's own default UID (65532, a distroless-style
+    # fixed non-root user) with this repo's service/storage convention
+    # (IM_UID/IM_GID, matching x-common-environment below). Without this,
+    # the directory bind-mounted below - owned by service:storage 0750,
+    # like every other component's data directory (see
+    # AGENTGATEWAY_DATA_ROOT and the flat-storage migration tool) -
+    # would be unreadable by the container's actual runtime user. Chainguard
+    # nonroot-style images are built to support running as an arbitrary
+    # UID for exactly this kind of override (agentgateway's own Docker
+    # quickstart does the same with `--user "$(id -u):$(id -g)"`).
+    user: "10000:20000"
+    environment:
+      TZ: "${IM_TZ:?IM_TZ is required}"
+      # Agentgateway uses Rust's platform CA loader for OIDC discovery and
+      # JWKS calls. Include the installation's self-signed/bootstrap ingress
+      # certificate alongside the standard public roots.
+      SSL_CERT_FILE: /run/ai-stand-trust/ca-bundle.pem
+      # Placeholders, real values pushed moments later in the same
+      # the deployment configuration - none of
+      # these actually needs cmd_configure_authentik()'s Authentik
+      # application to exist first, since the issuer/redirect URLs are
+      # fully predictable from installation constants and the client
+      # secret/tokens are already generated by ensure_ai_stand_secrets()
+      # before the first deploy.
+      #
+      # None of the six below may be a genuinely empty string. An empty
+      # substitution turns e.g. `issuer: $VAR` into `issuer: ` with nothing
+      # after the colon, which YAML parses as null, not "" - and every one
+      # of these fields is a required String, so agentgateway rejects null
+      # at config-load with its own type error (confirmed live 2026-09-11
+      # for issuer specifically: "invalid type: null, expected a string" -
+      # by inference the same holds for redirectURI/clientSecret, typed the
+      # same way). The API key tokens fail differently but just as fast
+      # ("data did not match any variant of untagged enum LocalAPIKey").
+      # Each of these crashes was fast enough to repeatedly win the race
+      # against apply_installation_service_env()'s follow-up fix-up push
+      # (both docker stack deploy's own service update and that fix-up are
+      # separate, --detach=true/async Swarm updates to the same service),
+      # reverting the whole env back to placeholders and requiring a manual
+      # re-push to recover - confirmed live 2026-09-11, repeatedly, working
+      # through this list one field at a time as each one's crash surfaced
+      # in turn. A syntactically-valid-but-inert placeholder for every
+      # field removes the race entirely: the very first boot succeeds (RBAC
+      # would reject anyone able to actually reach the ui: console with
+      # these dummy values, and the llm: keys are nonsense the apiKey check
+      # simply won't match - no legitimate traffic exists yet either way),
+      # and the real values then arrive as an ordinary, non-crashing
+      # rolling update.
+      AGENTGATEWAY_OIDC_ISSUER_URL: "https://unconfigured.invalid/"
+      AGENTGATEWAY_OIDC_AUTHORIZATION_ENDPOINT: "${AUTHENTIK_URL:?AUTHENTIK_URL is required}/application/o/authorize/"
+      AGENTGATEWAY_OIDC_TOKEN_ENDPOINT: "${AUTHENTIK_URL:?AUTHENTIK_URL is required}/application/o/token/"
+      AGENTGATEWAY_OIDC_REDIRECT_URI: "https://unconfigured.invalid/oauth/callback"
+      AUTHENTIK_AGENTGATEWAY_CLIENT_SECRET: "unconfigured"
+      AGENTGATEWAY_OPENWEBUI_TOKEN: "unconfigured"
+      AGENTGATEWAY_OPENCLAW_TOKEN: "unconfigured"
+      # config.yaml references this key too (apply_installation_service_env()
+      # pushes the real value after deploy). Without a placeholder a fresh
+      # stack deploy would crash agentgateway on an unset variable.
+      AGENTGATEWAY_CODER_TOKEN: "unconfigured"
+      # Exact model IDs accepted by agentgateway/config.yaml. They have
+      # concrete generic defaults so a first deployment is valid before an
+      # installation model profile replaces them.
+      AGENTGATEWAY_CHAT_MODEL_ID: ${LLAMACPP_CHAT_MODEL_ID:-qwen/qwen3-1.7b}
+      AGENTGATEWAY_EMBEDDING_MODEL_ID: ${LLAMACPP_EMBEDDING_MODEL_ID:-qwen3-embedding-0.6b}
+      MCP_AUTHENTIK_ISSUER_URL: "https://unconfigured.invalid/"
+      # JWT auth on the LLM routes (provider ai-stand-llm): the issuer is only
+      # compared with the token's iss claim; the JWKS is inline public key
+      # material. The empty key set is a valid placeholder - service keys keep
+      # working and every JWT is denied until agentgateway-reconcile pushes
+      # the real keys.
+      LLM_AUTHENTIK_ISSUER_URL: "https://unconfigured.invalid/"
+      LLM_AUTHENTIK_JWKS: '{"keys":[]}'
+      MCP_AUTHENTIK_CLIENT_ID: "unconfigured"
+      # Same reasoning as the block above, but a stricter constraint than
+      # "just not empty": agentgateway parses this one as an AES-256-GCM
+      # key and rejects anything that isn't exactly 64 hex characters
+      # (confirmed live: "expected 32 bytes... got 0 bytes" for an empty
+      # value, "Invalid character" for an arbitrary string).
+      OIDC_COOKIE_SECRET: "0000000000000000000000000000000000000000000000000000000000000000"
+      # Embedded mid-string inside config.logging.database.url's postgres://
+      # connection URL - same placeholder-then-real-value handoff as every
+      # field above, just not a whole-field substitution like the others.
+      AGENTGATEWAY_POSTGRES_PASSWORD: "unconfigured"
+    volumes:
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/agentgateway-data/server/config.yaml
+        target: /config/config.yaml
+        read_only: true
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/agentgateway-data/server/ca-bundle.pem
+        target: /run/ai-stand-trust/ca-bundle.pem
+        read_only: true
+    ports:
+      - target: 4000
+        published: 4000
+        protocol: tcp
+        mode: host
+      # 15000 (agentgateway's own built-in admin/health/metrics interface,
+      # distinct from the ui: console above, which lives on 4000) is
+      # intentionally not published - loopback-only inside the container by
+      # agentgateway's own default.
+    networks:
+      ai-core:
+      ai-ingress: {}
+      ai-models-backend:
+      ai-openclaw-model-access: {}
+      ai-mcp-backend:
+        aliases:
+          - agentgateway
+    # No healthcheck block: the image is cr.agentgateway.dev/agentgateway,
+    # built FROM cgr.dev/chainguard/glibc-dynamic - a distroless image with
+    # no shell and no curl (confirmed against its Dockerfile), so a
+    # CMD-form healthcheck cannot run at all. cmd_verify()'s own external
+    # curl checks are the only liveness signal for this service.
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        ai-stand.agentgateway: "true"
+      placement:
+        constraints:
+          - node.labels.ai-stand.agentgateway == true
+      restart_policy:
+        condition: any
+        delay: 10s
+      # Not *ai-update/*ai-rollback: those default max_failure_ratio to 0,
+      # so Swarm rolls back on the FIRST failed task of any update,
+      # regardless of the long monitor window (that window bounds how long
+      # a task that already started successfully is watched for stability
+      # - it does not tolerate startup failures at all). Uniquely among
+      # this stack's services, agentgateway is expected to fail its first
+      # one or more tasks on a fresh update: it validates its OIDC issuer
+      # synchronously at startup and exits(1) if that fetch fails (confirmed
+      # live 2026-09-11 - this is unconditional, not something a
+      # syntactically-valid placeholder issuer value can route around,
+      # unlike every other config-load-time check this file's placeholders
+      # already cover), and both of its legitimate startup races - the
+      # plain env-var push in apply_installation_service_env() landing
+      # after docker stack deploy's own update, and the Authentik
+      # application not existing yet until cmd_configure_authentik() runs -
+      # are expected to resolve within seconds to (at the outside) one
+      # maintenance command, not within a single Swarm update attempt.
+      # max_failure_ratio: 1 (100% failures tolerated) turns off
+      # rollback-on-failure entirely for this service and leaves
+      # restart_policy's own delay: 10s retries to do their job instead.
+      update_config:
+        <<: *ai-update
+        max_failure_ratio: 1
+      rollback_config: *ai-rollback
+
+  # Shared per-user model authorization for both Open WebUI and OpenClaw.
+  # It belongs to Agentgateway's component lifecycle so disabling personal
+  # OpenClaw Gateways cannot break model authorization for Open WebUI.
+  openclaw-model-access-authorizer:
+    image: ${MODEL_ACCESS_AUTHORIZER_IMAGE:?MODEL_ACCESS_AUTHORIZER_IMAGE is required}
+    user: "10000:20000"
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      MODEL_ACCESS_SNAPSHOT: /data/permissions.json
+    volumes:
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data/openclaw-tenants/model-access
+        target: /data
+        read_only: true
+      - type: tmpfs
+        target: /tmp
+        tmpfs: {size: 16777216, mode: 0o700}
+    networks:
+      ai-openclaw-model-access:
+        aliases: [openclaw-model-access-authorizer]
+    healthcheck:
+      test: [CMD, /usr/bin/python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2).read()"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        ai-stand.model-access-authorizer: "true"
+      placement:
+        constraints: [node.labels.ai-stand.agentgateway == true]
+      restart_policy: {condition: any, delay: 5s}
+      update_config: {parallelism: 1, delay: 10s, failure_action: rollback, monitor: 1m, order: stop-first}
+      rollback_config: {parallelism: 1, delay: 10s, monitor: 1m, order: stop-first}
+
+
+networks:
+  ai-ingress:
+    driver: overlay
+    attachable: false
+    internal: true
+    driver_opts:
+      encrypted: "true"
+  # Authentik trusts forwarded headers only from this dedicated overlay.
+  # Nginx uses the network-scoped `authentik-proxy` alias so requests cannot
+  # accidentally reach Authentik through the broader application ingress.
+  ai-core:
+    driver: overlay
+    attachable: true
+    driver_opts:
+      encrypted: "true"
+  ai-models-backend:
+    driver: overlay
+    attachable: false
+    driver_opts:
+      encrypted: "true"
+  # Agentgateway reaches only the non-privileged model-access authorizer on
+  # this encrypted internal network. It is separate from tenant data nets.
+  ai-openclaw-model-access:
+    driver: overlay
+    attachable: false
+    internal: true
+    driver_opts:
+      encrypted: "true"
+  ai-mcp-backend:
+    driver: overlay
+    attachable: false
+    driver_opts:
+      encrypted: "true"
+
+secrets:
+  ai-stand-agentgateway-postgres-password:
+    external: true

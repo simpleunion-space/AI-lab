@@ -1,0 +1,74 @@
+---
+- name: Select protected data associated with the component
+  ansible.builtin.set_fact:
+    ai_stand_backup_database: "{{ ai_stand_databases.get(ai_stand_backup_component, '') }}"
+    ai_stand_backup_receipts: "{{ (ai_stand_readable_backups | default({})).get(ai_stand_backup_component, []) }}"
+  vars:
+    ai_stand_databases:
+      authentik: authentik-postgresql
+      agentgateway: agentgateway-postgres
+      gitea: gitea-postgresql
+      coder: coder-postgresql
+
+- name: Discover whether the database is already active
+  ansible.builtin.command:
+    argv:
+      - docker
+      - service
+      - ls
+      - --quiet
+      - --filter
+      - "name={{ ai_stand_profile.stack }}_{{ ai_stand_backup_database }}"
+  register: ai_stand_backup_database_info
+  changed_when: false
+  when: ai_stand_backup_database | length > 0
+
+- name: Dump and read-check an existing PostgreSQL database on its data node
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -B
+      - "{{ ai_stand_runtime }}/tools/backup_postgres.py"
+      - "{{ ai_stand_profile.stack }}_{{ ai_stand_backup_database }}"
+      - "{{ ai_stand_profile.deployment.backupRoot }}"
+  delegate_to: >-
+    {{ (ai_stand_context.placement[ai_stand_backup_component][ai_stand_backup_database].nodes | first)
+       if ai_stand_backup_database else ai_stand_profile.deploymentNode }}
+  register: ai_stand_database_dump
+  changed_when: true
+  when:
+    - ai_stand_backup_database | length > 0
+    - ai_stand_backup_database_info.stdout | length > 0
+
+- name: Report the verified PostgreSQL copy
+  ansible.builtin.debug:
+    var: ai_stand_database_dump.stdout_lines
+  when: ai_stand_database_dump.stdout_lines is defined
+
+- name: Read-check the component's declared archive copies
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -B
+      - "{{ ai_stand_runtime }}/tools/verify_archive.py"
+      - "{{ ai_stand_backup_receipt.path }}"
+      - "{{ ai_stand_backup_receipt.sha256 }}"
+  delegate_to: "{{ ai_stand_backup_receipt.node }}"
+  loop: "{{ ai_stand_backup_receipts }}"
+  loop_control:
+    loop_var: ai_stand_backup_receipt
+    label: "{{ ai_stand_backup_receipt.node }}"
+  register: ai_stand_backup_copies
+  changed_when: false
+
+- name: Report the paths of verified archive copies
+  ansible.builtin.debug:
+    msg: "{{ ai_stand_backup_copies.results | default([]) | selectattr('stdout', 'defined') | map(attribute='stdout') | list }}"
+  when: ai_stand_backup_receipts | length > 0
+
+- name: Record the verified backup for this publication stage
+  ansible.builtin.set_fact:
+    ai_stand_verified_database: >-
+      {{ ai_stand_backup_component if ai_stand_database_dump.stdout_lines is defined else '' }}
+    ai_stand_verified_archive: >-
+      {{ ai_stand_backup_component if ai_stand_backup_receipts | length > 0 else '' }}

@@ -1,0 +1,106 @@
+---
+- name: Build shared images on the inventory image builder
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -B
+      - "{{ ai_stand_runtime }}/tools/images.py"
+      - images
+      - --installation
+      - "{{ ai_stand_profile.installation }}"
+      - --node-name
+      - "{{ ai_stand_context.image_builder }}"
+      - --phase
+      - shared
+  environment:
+    DOCKER_HOST: unix:///var/run/docker.sock
+    DOCKER_CONTEXT: ""
+  delegate_to: "{{ ai_stand_context.image_builder }}"
+  register: ai_stand_shared_build
+  changed_when: "'AI_STAND_IMAGE_BUILT ' in ai_stand_shared_build.stdout"
+
+- name: Record the shared image IDs and runtime build nodes
+  ansible.builtin.set_fact:
+    ai_stand_shared_images: >-
+      {{ dict(ai_stand_shared_build.stdout | regex_findall('(?m)^IMAGE ([^ ]+) (sha256:[a-f0-9]{64})$')) }}
+    ai_stand_runtime_build_nodes: "{{ ai_stand_profile.inference.runtimeSlots.values() | map(attribute='node') | unique | sort }}"
+    ai_stand_shared_targets: []
+
+- name: Verify that the shared builder returned image evidence
+  ansible.builtin.assert:
+    that: ai_stand_shared_images | length > 0
+
+- name: Calculate where shared image references and aliases are used
+  ansible.builtin.set_fact:
+    ai_stand_shared_targets: >-
+      {{ ai_stand_shared_targets + (ai_stand_shared_images | dict2items
+         | selectattr('value', 'equalto', ai_stand_shared_images[ai_stand_required_image.ref])
+         | map(attribute='key') | product([ai_stand_required_image.node]) | list) }}
+  loop: "{{ ai_stand_image_requirements | rejectattr('external', 'equalto', true) | list }}"
+  loop_control:
+    loop_var: ai_stand_required_image
+    label: "{{ ai_stand_required_image.node }}: {{ ai_stand_required_image.ref }}"
+  when: ai_stand_required_image.ref in ai_stand_shared_images
+
+- name: Deliver shared images to the hosts that use them
+  ansible.builtin.include_tasks: distribute.yml
+  loop: "{{ ai_stand_shared_targets | unique | list }}"
+  loop_control:
+    loop_var: ai_stand_shared_target
+    label: "{{ ai_stand_shared_target[1] }}: {{ ai_stand_shared_target[0] }}"
+  vars:
+    ai_stand_required_image: "{{ {'ref': ai_stand_shared_target[0], 'node': ai_stand_shared_target[1]} }}"
+    ai_stand_image_source: "{{ ai_stand_context.image_builder }}"
+    ai_stand_image_id: "{{ ai_stand_shared_images[ai_stand_shared_target[0]] }}"
+
+- name: Build and attest GPU images on selected runtime hosts
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -B
+      - "{{ ai_stand_runtime }}/tools/images.py"
+      - images
+      - --installation
+      - "{{ ai_stand_profile.installation }}"
+      - --node-name
+      - "{{ ai_stand_build_node }}"
+      - --phase
+      - runtime
+      - --accelerator
+      - "{{ ai_stand_profile.nodes[ai_stand_build_node].gpu.accelerator | default('auto') }}"
+  environment:
+    DOCKER_HOST: unix:///var/run/docker.sock
+    DOCKER_CONTEXT: ""
+  delegate_to: "{{ ai_stand_build_node }}"
+  register: ai_stand_runtime_build
+  changed_when: "'AI_STAND_IMAGE_BUILT ' in ai_stand_runtime_build.stdout"
+  loop: "{{ ai_stand_runtime_build_nodes }}"
+  loop_control:
+    loop_var: ai_stand_build_node
+
+- name: Verify all locally built image references on their target nodes
+  ansible.builtin.command:
+    argv:
+      - docker
+      - --host
+      - unix:///var/run/docker.sock
+      - image
+      - inspect
+      - --format
+      - "{% raw %}{{.Id}}{% endraw %}"
+      - "{{ ai_stand_required_image.ref }}"
+  delegate_to: "{{ ai_stand_required_image.node }}"
+  register: ai_stand_built_inspect
+  changed_when: false
+  failed_when: ai_stand_built_inspect.rc != 0 or not ai_stand_built_inspect.stdout is match('^sha256:[a-f0-9]{64}$')
+  loop: "{{ ai_stand_image_requirements | rejectattr('external', 'equalto', true) | list }}"
+  loop_control:
+    loop_var: ai_stand_required_image
+    label: "{{ ai_stand_required_image.node }}: {{ ai_stand_required_image.ref }}"
+
+- name: Report the verified image IDs and build nodes
+  ansible.builtin.debug:
+    msg:
+      shared_images: "{{ ai_stand_shared_images }}"
+      runtime_images: >-
+        {{ ai_stand_runtime_build.results | map(attribute='stdout_lines') | flatten | select('match', '^IMAGE ') | list }}

@@ -1,0 +1,65 @@
+---
+- name: Issue a missing trusted certificate on its inventory owner
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -B
+      - "{{ ai_stand_runtime }}/components/certbot/prepare-host.py"
+      - --profile
+      - "{{ ai_stand_runtime }}/deployment.json"
+      - --installation
+      - "{{ ai_stand_profile.installation }}"
+      - --issue
+  delegate_to: "{{ ai_stand_profile.owners.certbot }}"
+  changed_when: false
+  when:
+    - ai_stand_component == 'nginx'
+    - ai_stand_selected_scope != 'reconcile'
+    - "'certbot' in ai_stand_profile.components"
+    - ai_stand_certbot_bootstrap | default(false) | bool
+
+- name: Verify trusted TLS on ingress nodes
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -B
+      - "{{ ai_stand_runtime }}/components/certbot/prepare-host.py"
+      - --profile
+      - "{{ ai_stand_runtime }}/deployment.json"
+      - --installation
+      - "{{ ai_stand_profile.installation }}"
+  delegate_to: "{{ ai_stand_ingress_node }}"
+  loop: "{{ ai_stand_context.placement.get('nginx', {}).get('nginx', {}).get('nodes', []) }}"
+  loop_control:
+    loop_var: ai_stand_ingress_node
+  changed_when: false
+  when: ai_stand_component == 'nginx' and ai_stand_selected_scope != 'reconcile'
+
+- name: Run the component role
+  ansible.builtin.include_role:
+    name: "component_{{ ai_stand_component | replace('-', '_') }}"
+  when: ai_stand_selected_scope != 'reconcile'
+
+- name: Check the component
+  ansible.builtin.include_role:
+    name: checks
+  vars:
+    ai_stand_check_scope: component
+    ai_stand_check_name: "{{ ai_stand_component }}"
+  when: ai_stand_selected_scope != 'reconcile'
+
+- name: Publish and check the component reconcile
+  when:
+    - (ai_stand_component ~ '-reconcile') in ai_stand_profile.reconciles
+    - ai_stand_selected_scope != 'component'
+  block:
+    - name: Run the reconcile role
+      ansible.builtin.include_role:
+        name: "reconcile_{{ ai_stand_component | replace('-', '_') }}"
+
+    - name: Wait for a completed reconcile and verify its result
+      ansible.builtin.include_role:
+        name: checks
+      vars:
+        ai_stand_check_scope: reconcile
+        ai_stand_check_name: "{{ ai_stand_component }}"

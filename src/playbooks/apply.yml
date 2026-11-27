@@ -1,0 +1,103 @@
+---
+- name: Publish a selected installation
+  hosts: swarm_deployer
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  environment:
+    DOCKER_HOST: unix:///var/run/docker.sock
+    PYTHONDONTWRITEBYTECODE: "1"
+  tasks:
+    - name: Load installation settings
+      ansible.builtin.import_tasks: tasks/context.yml
+
+    - name: Require a staged release and a supported scope
+      ansible.builtin.assert:
+        that:
+          - ai_stand_release_root is defined
+          - ai_stand_selected_scope in ['full', 'component', 'reconcile', 'operation']
+          - ai_stand_selected_scope != 'component' or ai_stand_selected_name in ai_stand_profile.components
+          - ai_stand_selected_scope != 'reconcile' or (ai_stand_selected_name ~ '-reconcile') in ai_stand_profile.reconciles
+          - >-
+            not ai_stand_context.missing_mcp_images or
+            (ai_stand_selected_scope != 'full' and
+             not ai_stand_selected_name.endswith('-mcp') and
+             ai_stand_selected_name not in ['mcp-owner-transition', 'mcp-instances-migrate'])
+
+    - name: Verify imported MCP images for the selected operation
+      ansible.builtin.include_role:
+        name: images
+        tasks_from: local_mcp
+
+    - name: Preserve the delegated SSH agent for host operations
+      ansible.builtin.import_tasks: tasks/forwarded_agent.yml
+
+    - name: Run explicitly requested maintenance operation
+      ansible.builtin.include_role:
+        name: maintenance
+      when: ai_stand_selected_scope == 'operation'
+
+    - name: Apply selected components and reconciles
+      when: ai_stand_selected_scope != 'operation'
+      block:
+        - name: Verify candidate images on their selected nodes
+          ansible.builtin.include_role:
+            name: images
+          vars:
+            ai_stand_image_phase: verify
+
+        - name: Allocate a publication run ID
+          ansible.builtin.command:
+            argv:
+              - python3
+              - -c
+              - "import secrets; print(secrets.token_hex(16))"
+          register: ai_stand_generated_run
+          changed_when: false
+
+        - name: Hold the durable publication lock
+          ansible.builtin.command:
+            argv:
+              - python3
+              - -B
+              - "{{ ai_stand_runtime }}/runtime/entrypoint.py"
+              - begin
+              - --installation
+              - "{{ ai_stand_profile.installation }}"
+              - --run-id
+              - "{{ ai_stand_generated_run.stdout }}"
+          changed_when: false
+
+        - name: Report the recovery reference
+          ansible.builtin.debug:
+            msg: "RUN_ID={{ ai_stand_generated_run.stdout }}"
+
+        - name: Check the prepared infrastructure
+          ansible.builtin.include_role:
+            name: checks
+          vars:
+            ai_stand_check_scope: component
+            ai_stand_check_name: "{{ ai_stand_infrastructure }}"
+          loop: [docker-swarm, firewall]
+          loop_control:
+            loop_var: ai_stand_infrastructure
+          when: ai_stand_selected_scope == 'full'
+
+        - name: Publish each component in dependency order
+          ansible.builtin.include_tasks: tasks/publish_component.yml
+          loop: "{{ ai_stand_context.order if ai_stand_selected_scope == 'full' else [ai_stand_selected_name] }}"
+          loop_control:
+            loop_var: ai_stand_component
+
+        - name: Close the publication journal
+          ansible.builtin.command:
+            argv:
+              - python3
+              - -B
+              - "{{ ai_stand_runtime }}/runtime/entrypoint.py"
+              - finish
+              - --installation
+              - "{{ ai_stand_profile.installation }}"
+              - --run-id
+              - "{{ ai_stand_generated_run.stdout }}"
+          changed_when: false

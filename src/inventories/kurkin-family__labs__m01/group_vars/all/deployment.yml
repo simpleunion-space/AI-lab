@@ -1,0 +1,18 @@
+ai_stand_deployment:
+  schemaVersion: 1
+  installation: kurkin-family__labs__m01
+  title: Kurkin Family Labs m01
+  stack: ai-stand
+  deployment:
+    sourcePath: /opt/ai-stand/releases/ai-stand-release-2026.11.27-upgrade16/ai-stand
+    stateFile: /mnt/storage/ai-stand-data/deployment/profile-state.json
+    tempRoot: /opt/ai-stand/.tmp/deploy-private
+    backupRoot: /mnt/storage/_backups/ai-stand-deployment
+    quiesceServices:
+    - ai-stand_controller
+    - ai-stand-openclaw-control_openclaw-tenant-controller
+    - ai-stand_gitea-ssh-sync
+  timezone: Europe/Moscow
+  secrets:
+    provisionedExternally: true
+    valuesInProfile: false

@@ -1,0 +1,25 @@
+---
+- name: Verify the exact MCP image ID on its placement node
+  ansible.builtin.command:
+    argv:
+      - docker
+      - --host
+      - unix:///var/run/docker.sock
+      - image
+      - inspect
+      - --format
+      - "{% raw %}{{.Id}}{% endraw %}"
+      - "{{ ai_stand_local_image.reference }}"
+  become: true
+  delegate_to: "{{ ai_stand_local_image.node }}"
+  loop: "{{ ai_stand_context.local_mcp_image_targets }}"
+  loop_control:
+    loop_var: ai_stand_local_image
+    label: "{{ ai_stand_local_image.node }} {{ ai_stand_local_image.reference }}"
+  when: >-
+    ai_stand_selected_scope == 'full' or
+    ai_stand_selected_name in ['mcp-owner-transition', 'mcp-instances-migrate'] or
+    ai_stand_selected_name == ai_stand_local_image.component
+  register: ai_stand_local_inspect
+  changed_when: false
+  failed_when: ai_stand_local_inspect.rc != 0 or ai_stand_local_inspect.stdout != ai_stand_local_image.image_id

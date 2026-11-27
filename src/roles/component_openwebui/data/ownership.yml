@@ -1,0 +1,41 @@
+openwebui:
+  description: Open WebUI database, chats and local user state
+  services:
+  - name: ai-stand_openwebui
+    namespace: ai-stand
+    stopOrder: 10
+    nodeSlot: AI02
+  paths:
+  - uid: 10000
+    gid: 20000
+    path: openwebui-data
+    mode: '0750'
+    nodeSlot: AI02
+    create:
+    - server
+  - uid: 10000
+    gid: 20000
+    path: openwebui-data
+    mode: '0750'
+    nodeSlot: AI01
+    create:
+    - server
+  - mode: '0700'
+    nodeSlot: AI01
+    gid: 0
+    uid: 0
+    path: ai-stand-data/identity
+  secretFilesToReset:
+  - authentik-openwebui-client-secret
+  - openwebui-secret-key
+  preserveSecretFiles:
+  - authentik-openwebui-client-secret
+  dockerSecretsToRemove:
+  - ai-stand-openwebui-secret-key
+  dependencies:
+  - authentik
+  - agentgateway
+  reprepareStages:
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=component NAME=openwebui
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=reconcile NAME=openwebui
+  - make tests INSTALLATION=@installation@ SCOPE=component NAME=openwebui

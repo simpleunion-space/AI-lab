@@ -1,0 +1,147 @@
+services:
+  model-owner:
+    image: ${LLAMA_CPP_RECONCILE_IMAGE:?LLAMA_CPP_RECONCILE_IMAGE is required}
+    entrypoint: ["/usr/bin/python3"]
+    command: ["${AI_STAND_DIR:?AI_STAND_DIR is required}/reconciles/llama-cpp/reconcile.py"]
+    user: "0:0"
+    read_only: true
+    environment:
+      AI_STAND_REPO: ${AI_STAND_DIR:?AI_STAND_DIR is required}
+      AI_STAND_INSTALLATION: ${AI_STAND_INSTALLATION:?AI_STAND_INSTALLATION is required}
+      AI_STAND_MODEL_ROLE: owner
+      STORAGE_ROOT: ${STORAGE_ROOT:?STORAGE_ROOT is required}
+      AUTHENTIK_URL: ${AUTHENTIK_URL:?AUTHENTIK_URL is required}
+      AI_STAND_USERS_GROUP: ${AI_STAND_USERS_GROUP:-ai-users}
+      LLAMA_CPP_AUTHENTIK_API_TOKEN_FILE: ${STORAGE_ROOT:?STORAGE_ROOT is required}/_secrets/llama-cpp-reconsiler-authentik-token
+      RECONCILE_MODEL_READY_RELAY_ENABLED: "1"
+      RECONCILE_MODEL_READY_BIND_PEER: openclaw-route-ingress
+      RECONCILE_MODEL_READY_PORT: "8092"
+      RECONCILE_MODEL_READY_KEY_FILE: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data/models/model-ready-relay.key
+      AI_STAND_CHAT_CANDIDATE_STAGE: "1"
+      AI_STAND_EMBEDDING_CANDIDATE_STAGE: "0"
+      TZ: ${IM_TZ:-UTC}
+      DOCKER_CONFIG: /tmp/.docker
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+      - type: bind
+        source: ${AI_STAND_DIR:?AI_STAND_DIR is required}
+        target: ${AI_STAND_DIR:?AI_STAND_DIR is required}
+        read_only: true
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data
+        target: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/llamacpp-data
+        target: ${STORAGE_ROOT:?STORAGE_ROOT is required}/llamacpp-data
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/_secrets/llama-cpp-reconsiler-authentik-token
+        target: ${STORAGE_ROOT:?STORAGE_ROOT is required}/_secrets/llama-cpp-reconsiler-authentik-token
+        read_only: true
+      - type: bind
+        source: /run/lock
+        target: /run/lock
+      - type: tmpfs
+        target: /tmp
+        tmpfs: {size: 67108864, mode: 0o700}
+    networks:
+      ai-core: {}
+      ai-models-backend: {}
+      ai-openclaw-route-config:
+        aliases: [llama-cpp-model-ready]
+    healthcheck:
+      test: [CMD, /usr/bin/python3, "${AI_STAND_DIR:?AI_STAND_DIR is required}/reconciles/_shared/runtime.py", healthcheck]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 1m
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        ai-stand.reconcile: llama-cpp-reconcile
+      placement:
+        constraints: [node.labels.ai-stand.llamacpp01 == true]
+      restart_policy: {condition: any, delay: 10s}
+      update_config: {parallelism: 1, delay: 10s, failure_action: rollback, monitor: 1m, order: stop-first}
+      rollback_config: {parallelism: 1, delay: 10s, monitor: 1m, order: stop-first}
+
+  # The observer verifies the local runtime and publishes observations.
+  # The inventory-designated owner keeps the
+  # single authoritative model catalog and all transition decisions. This
+  # prevents two independent writers while per-node state/ACK coordination is
+  # still incomplete.
+  model-observer:
+    image: ${LLAMA_CPP_RECONCILE_IMAGE:?LLAMA_CPP_RECONCILE_IMAGE is required}
+    entrypoint: ["/usr/bin/python3"]
+    command: ["${AI_STAND_DIR:?AI_STAND_DIR is required}/reconciles/llama-cpp/reconcile.py"]
+    user: "0:0"
+    read_only: true
+    environment:
+      AI_STAND_REPO: ${AI_STAND_DIR:?AI_STAND_DIR is required}
+      AI_STAND_INSTALLATION: ${AI_STAND_INSTALLATION:?AI_STAND_INSTALLATION is required}
+      AI_STAND_MODEL_ROLE: observer
+      AI_STAND_MODEL_ADOPTION_ONLY: "1"
+      STORAGE_ROOT: ${STORAGE_ROOT:?STORAGE_ROOT is required}
+      RECONCILE_MODEL_READY_RELAY_ENABLED: "0"
+      RECONCILE_MODEL_READY_BIND_PEER: openclaw-route-ingress
+      RECONCILE_MODEL_READY_PORT: "8092"
+      RECONCILE_MODEL_READY_KEY_FILE: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data/models/model-ready-relay.key
+      AI_STAND_CHAT_CANDIDATE_STAGE: "0"
+      AI_STAND_EMBEDDING_CANDIDATE_STAGE: "0"
+      TZ: ${IM_TZ:-UTC}
+      DOCKER_CONFIG: /tmp/.docker
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+      - type: bind
+        source: ${AI_STAND_DIR:?AI_STAND_DIR is required}
+        target: ${AI_STAND_DIR:?AI_STAND_DIR is required}
+        read_only: true
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data/models
+        target: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data/models
+        read_only: true
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/llamacpp-data
+        target: ${STORAGE_ROOT:?STORAGE_ROOT is required}/llamacpp-data
+        read_only: true
+      - type: bind
+        source: /run/lock
+        target: /run/lock
+      - type: tmpfs
+        target: /tmp
+        tmpfs: {size: 67108864, mode: 0o700}
+    networks:
+      ai-core: {}
+      ai-models-backend: {}
+    healthcheck:
+      test: [CMD, /usr/bin/python3, "${AI_STAND_DIR:?AI_STAND_DIR is required}/reconciles/_shared/runtime.py", healthcheck]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 1m
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        ai-stand.reconcile: llama-cpp-reconcile
+        ai-stand.reconcile-role: observer
+      placement:
+        constraints: [node.labels.ai-stand.llamacpp02 == true]
+      restart_policy: {condition: any, delay: 10s}
+      update_config: {parallelism: 1, delay: 10s, failure_action: rollback, monitor: 1m, order: stop-first}
+      rollback_config: {parallelism: 1, delay: 10s, monitor: 1m, order: stop-first}
+
+networks:
+  ai-core:
+    external: true
+    name: ${AI_STAND_NETWORK_CORE:?AI_STAND_NETWORK_CORE is required}
+  ai-models-backend:
+    external: true
+    name: ${AI_STAND_NETWORK_MODELS:?AI_STAND_NETWORK_MODELS is required}
+  ai-openclaw-route-config:
+    external: true
+    name: ${AI_STAND_NETWORK_OPENCLAW_ROUTE:?AI_STAND_NETWORK_OPENCLAW_ROUTE is required}

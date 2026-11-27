@@ -1,0 +1,38 @@
+ai_stand_network:
+  networks:
+    stack: ai-stand
+    ingress: ai-stand_ai-ingress
+    core: ai-stand_ai-core
+    models: ai-stand_ai-models-backend
+    proxyAuthentik: ai-stand_ai-proxy-authentik
+    openclawRouteConfig: ai-stand_ai-openclaw-route-config
+    openclawModelAccess: ai-stand_ai-openclaw-model-access
+    mcpBackend: ai-stand_ai-mcp-backend
+  domains:
+    certificate: m01.labs.kurkin-family.ru
+    authentik: authentik.m01.labs.kurkin-family.ru
+    nginx: m01.labs.kurkin-family.ru
+    agentgateway: agentgateway.m01.labs.kurkin-family.ru
+    openwebui: openwebui.m01.labs.kurkin-family.ru
+    openclaw: openclaw.m01.labs.kurkin-family.ru
+    coder: coder.m01.labs.kurkin-family.ru
+    gitea: gitea.m01.labs.kurkin-family.ru
+    portainer: portainer.m01.labs.kurkin-family.ru
+  ingressRollout:
+    service: ai-stand-ingress_nginx
+    probeImage: ghcr.io/kukurusik/ai-stand-nginx-reconcile:2026.11.27-upgrade1
+    backupRoot: /mnt/storage/_backups/ai-stand-nginx-profile
+    sourcePath: /mnt/storage/ai-stand-data/nginx-swarm/sites/ai-stand.conf
+    quiesceService: ai-stand_openclaw-reconcile
+    componentHosts:
+      authentik: authentik.m01.labs.kurkin-family.ru
+      agentgateway: agentgateway.m01.labs.kurkin-family.ru
+      openclaw: openclaw.m01.labs.kurkin-family.ru
+      coder: coder.m01.labs.kurkin-family.ru
+      gitea: gitea.m01.labs.kurkin-family.ru
+      openwebui: openwebui.m01.labs.kurkin-family.ru
+      portainer: portainer.m01.labs.kurkin-family.ru
+  hostPreparation:
+    trustedCidrs:
+    - 10.20.0.0/24
+    - 10.4.0.0/24

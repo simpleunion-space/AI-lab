@@ -1,0 +1,5 @@
+*
+!requirements.txt
+!tools/
+!tools/docker/
+!tools/docker/Dockerfile

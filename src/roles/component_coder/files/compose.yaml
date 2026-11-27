@@ -1,0 +1,309 @@
+# Component definition; service names and specifications retain the existing ai-stand stack contract.
+# Optional Coder control plane.  It is deliberately a separate overlay so a
+# generic ai-stand deployment neither downloads Coder nor creates its database
+# until an installation explicitly sets CODER_ENABLED=1.
+#
+# `ai-coder-control` is a Swarm overlay for Coder and its PostgreSQL database.
+# `ai-coder-docker-control` is an internal overlay whose only members are Coder
+# and its co-located docker-socket-proxy-coder.  Workspace containers are *not*
+# attached to either control network: Terraform runs in Coder's built-in
+# provisioner and reaches the host Docker daemon only through that restricted
+# socket proxy (DOCKER_HOST below), never through the raw Docker socket.
+
+services:
+  coder-postgresql:
+    image: ${CODER_POSTGRES_IMAGE:-docker.io/library/postgres:18.7-alpine}
+    user: "10000:20000"
+    environment:
+      POSTGRES_DB: coder
+      POSTGRES_PASSWORD_FILE: /run/secrets/ai-stand-coder-postgres-password
+      POSTGRES_USER: coder
+      TZ: "${IM_TZ:?IM_TZ is required}"
+    secrets:
+      - source: ai-stand-coder-postgres-password
+        target: ai-stand-coder-postgres-password
+        mode: 0444
+    volumes:
+      # PostgreSQL 18 owns a version-specific data directory beneath this
+      # mount.  Keep the mount at /var/lib/postgresql, not its old /data path.
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/coder-data/postgres
+        target: /var/lib/postgresql
+    networks:
+      ai-coder-control:
+        aliases:
+          - coder-postgresql
+          - coder-db
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U coder -d coder
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 5m
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.ai-stand.coder == true
+      restart_policy:
+        condition: any
+        delay: 10s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+        monitor: 2m
+        order: stop-first
+      rollback_config:
+        parallelism: 1
+        delay: 10s
+        monitor: 2m
+        order: stop-first
+
+  coder:
+    image: ${CODER_IMAGE:-ai-stand-coder:2.38.11-upgrade1}
+    user: "10000:20000"
+    # Docker Swarm ignores Compose security_opt. Apply PR_SET_NO_NEW_PRIVS
+    # in the process itself before the Coder entrypoint starts instead.
+    entrypoint:
+      - /bin/setpriv
+      - --no-new-privs
+      - /usr/local/bin/ai-stand-coder-entrypoint
+    command:
+      - server
+    environment:
+      HOME: /home/coder
+      TZ: "${IM_TZ:?IM_TZ is required}"
+      # The native default binds 127.0.0.1:3000 inside the container.  Coder
+      # is reached only through the host-published loopback-protected port
+      # and Nginx, so listen on the service interface while keeping TLS at
+      # Nginx.
+      CODER_HTTP_ADDRESS: 0.0.0.0:7080
+      CODER_ACCESS_URL: "https://${CODER_HOST:-coder.local}"
+      CODER_PG_PASSWORD_FILE: /run/secrets/ai-stand-coder-postgres-password
+      CODER_DISABLE_PASSWORD_AUTH: "true"
+      # Authentik's built-in email scope mapping emits email_verified=false;
+      # Coder otherwise rejects every user after a successful OIDC callback.
+      CODER_OIDC_IGNORE_EMAIL_VERIFIED: "true"
+      CODER_OAUTH2_PROVIDER_ENABLE: ${CODER_OAUTH2_PROVIDER_ENABLE:-true}
+      CODER_EXPERIMENTS: ${CODER_EXPERIMENTS:-mcp-server-http}
+      # Authentik is the only login authority for this installation. Coder
+      # otherwise enables its managed GitHub *login* provider by default.
+      CODER_OAUTH2_GITHUB_DEFAULT_PROVIDER_ENABLE: "false"
+      CODER_OIDC_ISSUER_URL: "https://${AUTHENTIK_HOST:-authentik.local}/application/o/coder/"
+      CODER_OIDC_CLIENT_ID: coder
+      CODER_OIDC_CLIENT_SECRET_FILE: /run/secrets/ai-stand-authentik-coder-client-secret
+      # Keep the native Coder OIDC button explicit.  Without this, Coder's
+      # generic label is easy to mistake for a disabled local-login form.
+      CODER_OIDC_SIGN_IN_TEXT: "Войти через Authentik"
+      # Served by the local Authentik instance itself, not an external icon
+      # CDN. This is Authentik's official built-in brand mark.
+      CODER_OIDC_ICON_URL: "https://${AUTHENTIK_HOST:-authentik.local}/static/dist/assets/icons/icon_left_brand.svg"
+      CODER_OIDC_ALLOW_SIGNUPS: "true"
+      CODER_OIDC_SCOPES: openid,profile,email,groups,offline_access
+      CODER_OIDC_GROUP_FIELD: groups
+      CODER_OIDC_ALLOWED_GROUPS: ai-users
+      # The protected Coder installer assigns owner to the verified ai-admin OIDC record.
+      # The Coder server owns built-in provisioners. They receive only the
+      # restricted Docker socket proxy endpoint below, never /var/run/docker.sock.
+      DOCKER_HOST: tcp://docker-socket-proxy-coder:2375
+    secrets:
+      - source: ai-stand-coder-postgres-password
+        target: ai-stand-coder-postgres-password
+        mode: 0444
+      - source: ai-stand-authentik-coder-client-secret
+        target: ai-stand-authentik-coder-client-secret
+        mode: 0444
+    cap_drop:
+      - ALL
+    read_only: true
+    volumes:
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/coder-data/server
+        target: /home/coder
+      # The short top-level `tmpfs:` key (used here until 2026-09-23) is
+      # silently dropped by `docker stack deploy` - Swarm mode's Compose
+      # support never materializes it into the service's actual mounts,
+      # confirmed live by inspecting the running service's own
+      # Spec.TaskTemplate.ContainerSpec.Mounts (only the two binds above
+      # ever showed up). Coder's Terraform provisioner needs a writable
+      # /tmp for its own provider-plugin RPC handshake (a Unix socket
+      # under $TMPDIR/os.TempDir()) - without it, every `terraform
+      # validate`/plan/apply fails with "Failed to read any lines from
+      # plugin's stdout", which reads like a binary-compatibility error
+      # but isn't one. Long-syntax volumes with type: tmpfs is the
+      # Swarm-supported equivalent.
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          size: 1073741824
+          mode: 0o1777
+    ports:
+      # Host-published only for native Nginx on ai02. The ai-stand firewall
+      # blocks it off-loopback; no direct user-facing Coder port exists.
+      - target: 7080
+        published: 17080
+        protocol: tcp
+        mode: host
+    networks:
+      ai-coder-control:
+        aliases:
+          - coder
+      ai-coder-docker-control: {}
+      ai-ingress: {}
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - curl --fail --silent --show-error http://127.0.0.1:7080/healthz >/dev/null
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 10m
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.ai-stand.coder == true
+      restart_policy:
+        condition: any
+        delay: 10s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        # Not rollback, unlike every other update_config in this repo.
+        # coder:2.38.11-upgrade1 is a purely local build with no registry prefix
+        # (docker.io/library/ai-stand-coder implicitly) and no digest -
+        # confirmed live 2026-09-23: any docker service update against this
+        # service (not just docker stack deploy, which passes
+        # --resolve-image never) can make Swarm re-verify that tag against
+        # a real registry for the replacement task, which Docker Hub
+        # rejects for an unpublished name under library/ ("pull access
+        # denied"). With the default failure_action (rollback) and
+        # MaxFailureRatio 0, that single transient rejection immediately
+        # reverted the whole update - confirmed by watching
+        # CODER_OIDC_IGNORE_EMAIL_VERIFIED vanish within seconds of being
+        # added, repeatedly, until this was found. The occasional pull
+        # attempt itself couldn't be suppressed (service update has no
+        # --resolve-image never equivalent), so tolerate it here instead:
+        # the existing restart_policy already retries a failed task on its
+        # own, and every retry so far has eventually landed on a placement
+        # that skips the pull and starts from the local image.
+        failure_action: continue
+        monitor: 10m
+        order: stop-first
+      rollback_config:
+        parallelism: 1
+        delay: 10s
+        monitor: 10m
+        order: stop-first
+
+  # The Coder Terraform provisioner can create its managed workspace
+  # containers only through this private policy boundary.  Do not add the
+  # raw Docker socket to Coder or any workspace template.
+  docker-socket-proxy-coder:
+    image: ${DOCKER_SOCKET_PROXY_IMAGE:-ghcr.io/tecnativa/docker-socket-proxy:lts@sha256:be1ac64f33bd82043beb504822a17ba6b71668ea1ad7cf51a9a01d27bb7ab047}
+    environment:
+      CONTAINERS: "1"
+      IMAGES: "1"
+      NETWORKS: "1"
+      VOLUMES: "1"
+      INFO: "1"
+      POST: "1"
+      ALLOW_START: "1"
+      ALLOW_STOP: "1"
+      AUTH: "0"
+      BUILD: "0"
+      COMMIT: "0"
+      CONFIGS: "0"
+      EXEC: "0"
+      NODES: "0"
+      PLUGINS: "0"
+      SECRETS: "0"
+      SERVICES: "0"
+      SWARM: "0"
+      SYSTEM: "0"
+      TASKS: "0"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        read_only: true
+      - type: tmpfs
+        target: /var/lib/haproxy
+        tmpfs:
+          size: 1048576
+          mode: 0o755
+      # HAProxy 3.4 stores its master PID here. Without this narrow tmpfs,
+      # the pinned proxy exits on its read-only root filesystem.
+      - type: tmpfs
+        target: /run
+        tmpfs:
+          size: 1048576
+          mode: 0o755
+      # docker-socket-proxy writes its generated HAProxy config here at
+      # startup; this is the only writable runtime path besides server-state.
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          size: 1048576
+          mode: 0o1777
+    networks:
+      ai-coder-docker-control:
+        aliases: [docker-socket-proxy-coder]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:2375/_ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints: [node.labels.ai-stand.coder == true]
+      restart_policy: { condition: any, delay: 5s }
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+        monitor: 2m
+        order: stop-first
+      rollback_config:
+        parallelism: 1
+        delay: 10s
+        monitor: 2m
+        order: stop-first
+
+networks:
+  ai-ingress:
+    driver: overlay
+    attachable: false
+    internal: true
+    driver_opts:
+      encrypted: "true"
+  ai-coder-control:
+    driver: overlay
+    attachable: false
+    driver_opts:
+      encrypted: "true"
+  # The only members are Coder and its co-located Docker socket proxy.
+  ai-coder-docker-control:
+    driver: overlay
+    attachable: false
+    internal: true
+    driver_opts:
+      encrypted: "true"
+
+secrets:
+  ai-stand-coder-postgres-password:
+    external: true
+  ai-stand-authentik-coder-client-secret:
+    external: true

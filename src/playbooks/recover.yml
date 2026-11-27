@@ -1,0 +1,30 @@
+---
+- name: Recover a publication using its protected journal
+  hosts: swarm_deployer
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Load installation settings
+      ansible.builtin.import_tasks: tasks/context.yml
+
+    - name: Require the release and the original run ID
+      ansible.builtin.assert:
+        that:
+          - ai_stand_release_root is defined
+          - ai_stand_run_id | default('') is match('^[a-f0-9]{32}$')
+
+    - name: Recover changes with confirmed postimages
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -B
+          - "{{ ai_stand_runtime }}/runtime/entrypoint.py"
+          - recover
+          - --installation
+          - "{{ ai_stand_profile.installation }}"
+          - --run-id
+          - "{{ ai_stand_run_id }}"
+      environment:
+        DOCKER_HOST: unix:///var/run/docker.sock
+        PYTHONDONTWRITEBYTECODE: "1"
+      changed_when: true

@@ -1,0 +1,91 @@
+services:
+  agentgateway-reconcile:
+    image: ${AGENTGATEWAY_RECONCILE_IMAGE:?AGENTGATEWAY_RECONCILE_IMAGE is required}
+    entrypoint: ["/usr/bin/python3"]
+    command: ["${AI_STAND_DIR:?AI_STAND_DIR is required}/reconciles/agentgateway/reconcile.py"]
+    user: "0:0"
+    read_only: true
+    environment:
+      AI_STAND_REPO: ${AI_STAND_DIR:?AI_STAND_DIR is required}
+      AI_STAND_INSTALLATION: ${AI_STAND_INSTALLATION:?AI_STAND_INSTALLATION is required}
+      STACK_NAME: ${STACK_NAME:?STACK_NAME is required}
+      STORAGE_ROOT: ${STORAGE_ROOT:?STORAGE_ROOT is required}
+      READONLY_MCP_DATA_ROOT: ${STORAGE_ROOT:?STORAGE_ROOT is required}/readonly-mcp-data
+      READONLY_MCP_MANIFEST: ${STORAGE_ROOT:?STORAGE_ROOT is required}/readonly-mcp-data/reconciler/manifest.json
+      DOCKER_CLI: docker
+      AGENTGATEWAY_SERVICE: ${STACK_NAME:?STACK_NAME is required}_agentgateway
+      AGENTGATEWAY_DATA_ROOT: ${STORAGE_ROOT:?STORAGE_ROOT is required}/agentgateway-data
+      AGENTGATEWAY_CONFIG_TARGET: ${STORAGE_ROOT:?STORAGE_ROOT is required}/agentgateway-data/server/config.yaml
+      OPENCLAW_STATE_RELAY_URL: http://openclaw-route-map:8088/v1/openclaw/intents
+      AGENTGATEWAY_PROVIDER_CATALOG_RELAY_PORT: "8089"
+      AGENTGATEWAY_PROVIDER_CATALOG_RELAY_BIND_PEER: openclaw-route-map
+      AUTHENTIK_URL: ${AUTHENTIK_URL:?AUTHENTIK_URL is required}
+      AUTHENTIK_API_TOKEN_FILE: ${STORAGE_ROOT:?STORAGE_ROOT is required}/_secrets/agentgateway-reconsiler-authentik-token
+      OPENCLAW_TENANT_ROOT: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data/openclaw-tenants
+      AGENTGATEWAY_RECONCILE_INTERVAL: "300"
+      TZ: ${IM_TZ:-UTC}
+      DOCKER_CONFIG: /tmp/.docker
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+      - type: bind
+        source: ${AI_STAND_DIR:?AI_STAND_DIR is required}
+        target: ${AI_STAND_DIR:?AI_STAND_DIR is required}
+        read_only: true
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/_secrets/agentgateway-reconsiler-authentik-token
+        target: ${STORAGE_ROOT:?STORAGE_ROOT is required}/_secrets/agentgateway-reconsiler-authentik-token
+        read_only: true
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/agentgateway-data
+        target: ${STORAGE_ROOT:?STORAGE_ROOT is required}/agentgateway-data
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/readonly-mcp-data
+        target: ${STORAGE_ROOT:?STORAGE_ROOT is required}/readonly-mcp-data
+        read_only: true
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data
+        target: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data
+      - type: bind
+        source: /run/lock
+        target: /run/lock
+      - type: tmpfs
+        target: /tmp
+        tmpfs: {size: 67108864, mode: 0o700}
+    networks:
+      ai-core: {}
+      ai-mcp-backend: {}
+      ai-openclaw-route-config:
+        aliases: [agentgateway-provider-catalog]
+      ai-openclaw-model-access: {}
+    healthcheck:
+      test: [CMD, /usr/bin/python3, "${AI_STAND_DIR:?AI_STAND_DIR is required}/reconciles/_shared/runtime.py", healthcheck]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 1m
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        ai-stand.reconcile: agentgateway-reconcile
+      placement:
+        constraints: [node.labels.ai-stand.agentgateway == true]
+      restart_policy: {condition: any, delay: 10s}
+      update_config: {parallelism: 1, delay: 10s, failure_action: rollback, monitor: 1m, order: stop-first}
+      rollback_config: {parallelism: 1, delay: 10s, monitor: 1m, order: stop-first}
+
+networks:
+  ai-core:
+    external: true
+    name: ${AI_STAND_NETWORK_CORE:?AI_STAND_NETWORK_CORE is required}
+  ai-mcp-backend:
+    external: true
+    name: ${AI_STAND_NETWORK_MCP_BACKEND:?AI_STAND_NETWORK_MCP_BACKEND is required}
+  ai-openclaw-route-config:
+    external: true
+    name: ${AI_STAND_NETWORK_OPENCLAW_ROUTE:?AI_STAND_NETWORK_OPENCLAW_ROUTE is required}
+  ai-openclaw-model-access:
+    external: true
+    name: ${AI_STAND_NETWORK_OPENCLAW_ACCESS:?AI_STAND_NETWORK_OPENCLAW_ACCESS is required}

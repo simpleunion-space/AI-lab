@@ -1,0 +1,89 @@
+# Component definition; service names and specifications retain the existing ai-stand stack contract.
+services:
+  cert-receiver:
+    image: ${CERTBOT_RECONCILE_IMAGE:?CERTBOT_RECONCILE_IMAGE is required}
+    # The base image entrypoint drops to uid 1000; the receiver's validated
+    # certificate activation must run as root for ownership-safe chown/rename.
+    # Override it narrowly and retain the reduced capability set below.
+    user: "0:0"
+    entrypoint: ["/usr/bin/python3"]
+    command: ["${AI_STAND_DIR:?AI_STAND_DIR is required}/reconciles/_shared/runtime.py", receive]
+    read_only: true
+    environment:
+      CERT_DOMAIN: ${CERT_DOMAIN:-}
+      CERTBOT_DATA: ${CERTBOT_DATA:?CERTBOT_DATA is required}
+      CERTBOT_SERVED_FINGERPRINT_FILE: ${CERTBOT_SERVED_FINGERPRINT_FILE:?CERTBOT_SERVED_FINGERPRINT_FILE is required}
+      CERTBOT_RECEIVER_TOKEN_FILE: /run/secrets/ai-stand-certbot-receiver-token
+      CERTBOT_RECEIVE_SCRIPT: ${AI_STAND_DIR:?AI_STAND_DIR is required}/reconciles/certbot/receive.py
+      TZ: "${IM_TZ:?IM_TZ is required}"
+    secrets:
+      - source: ai-stand-certbot-receiver-token
+        target: ai-stand-certbot-receiver-token
+        mode: 0400
+    volumes:
+      # The receiver writes the renewed lineage here; the host's nginx reads it from the same directory.
+      - type: bind
+        source: ${CERTBOT_DATA:?CERTBOT_DATA is required}
+        target: ${CERTBOT_DATA:?CERTBOT_DATA is required}
+      - type: bind
+        source: ${NGINX_STATE_DIR:?NGINX_STATE_DIR is required}
+        target: ${NGINX_STATE_DIR:?NGINX_STATE_DIR is required}
+      - type: bind
+        source: ${AI_STAND_DIR:?AI_STAND_DIR is required}
+        target: ${AI_STAND_DIR:?AI_STAND_DIR is required}
+        read_only: true
+      - type: tmpfs
+        target: /tmp
+    networks:
+      ai-core:
+        aliases:
+          - cert-receiver
+    cap_drop:
+      - ALL
+    cap_add:
+      # The receiver gives the new lineage the owner of the certificate directory and reads files it created.
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+    stop_grace_period: 10s
+    healthcheck:
+      test:
+        - CMD
+        - /usr/bin/python3
+        - ${AI_STAND_DIR:?AI_STAND_DIR is required}/reconciles/_shared/runtime.py
+        - healthcheck
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      mode: replicated
+      # 0 where the profile has no second node to hand certificates to.
+      replicas: ${CERTBOT_RECEIVER_REPLICAS:-0}
+      placement:
+        constraints:
+          - node.labels.ai-stand.cert-receiver == true
+      restart_policy:
+        condition: any
+        delay: 15s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+        monitor: 30s
+        order: stop-first
+      rollback_config:
+        parallelism: 1
+        delay: 10s
+        monitor: 30s
+        order: stop-first
+
+
+secrets:
+  ai-stand-certbot-receiver-token:
+    external: true
+
+networks:
+  ai-core:
+    external: true
+    name: ${AI_STAND_NETWORK_CORE:?AI_STAND_NETWORK_CORE is required}

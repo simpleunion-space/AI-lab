@@ -1,0 +1,65 @@
+---
+- name: Verify a readable backup before authentik publication
+  ansible.builtin.include_role:
+    name: backup
+  vars:
+    ai_stand_backup_component: authentik
+
+- name: Prepare Authentik credentials and public icons on its owner
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -B
+      - "{{ ai_stand_runtime }}/components/authentik/maintenance.py"
+      - prepare-host
+      - --installation
+      - "{{ ai_stand_profile.installation }}"
+      - --node-name
+      - "{{ ai_stand_profile.owners.authentik }}"
+  delegate_to: "{{ ai_stand_profile.owners.authentik }}"
+  changed_when: false
+
+- name: Publish authentik
+  ansible.builtin.include_role:
+    name: swarm
+    tasks_from: publish
+  vars:
+    ai_stand_publication_scope: component
+    ai_stand_publication_name: authentik
+
+- name: Read-check the Authentik database before initial configuration
+  ansible.builtin.include_role:
+    name: backup
+  vars:
+    ai_stand_backup_component: authentik
+  when: ai_stand_verified_database != 'authentik'
+
+- name: Apply Authentik application settings and managed attributes
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -B
+      - "{{ ai_stand_runtime }}/components/authentik/maintenance.py"
+      - configure-authentik
+      - --installation
+      - "{{ ai_stand_profile.installation }}"
+      - --node-name
+      - "{{ ai_stand_profile.owners.authentik }}"
+  delegate_to: "{{ ai_stand_profile.owners.authentik }}"
+  changed_when: false
+
+- name: Provision managed accounts without replacing existing passwords
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -B
+      - "{{ ai_stand_runtime }}/components/authentik/provision_test_accounts.py"
+      - --storage-root
+      - "{{ (ai_stand_profile.nodes[ai_stand_profile.owners.authentik].storage | default(ai_stand_profile.storage)).root }}"
+      - --authentik-origin
+      - "https://{{ ai_stand_profile.domains.authentik }}"
+      - --profile
+      - "{{ ai_stand_runtime }}/deployment.json"
+  delegate_to: "{{ ai_stand_profile.owners.authentik }}"
+  register: ai_stand_accounts
+  changed_when: "'created' in ai_stand_accounts.stdout"

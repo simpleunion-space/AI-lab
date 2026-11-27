@@ -1,0 +1,26 @@
+---
+- name: Verify or prepare the inventory-selected GPU runtime
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -B
+      - "{{ ai_stand_runtime }}/tools/host_gpu.py"
+      - prepare
+      - --installation
+      - "{{ ai_stand_profile.installation }}"
+      - --node-name
+      - "{{ inventory_hostname }}"
+  when: ai_stand_profile.nodes[inventory_hostname].gpu | default({}) | length > 0
+  changed_when: false
+
+- name: Wait for Swarm manager quorum after possible Docker restart
+  ansible.builtin.command:
+    argv: [docker, node, ls, --quiet, --filter, role=manager]
+  register: ai_stand_swarm_after_gpu
+  until: ai_stand_swarm_after_gpu.rc == 0 and ai_stand_swarm_after_gpu.stdout | length > 0
+  retries: 22
+  delay: 5
+  when:
+    - inventory_hostname in groups['swarm_managers']
+    - ai_stand_profile.nodes[inventory_hostname].gpu | default({}) | length > 0
+  changed_when: false

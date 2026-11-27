@@ -1,0 +1,195 @@
+ai_stand_ownership:
+  version: 1
+  stackNamespaces:
+  - ai-stand
+  - ai-stand-ingress
+  - ai-stand-openclaw-control
+  - ai-stand-openclaw
+  deferredComponentsUntilValidation: []
+  retainedHostFiles:
+  - .coder-remote-mcp.lock
+  - .coder-template-publisher.lock
+  hostSecrets:
+    authentik-bootstrap-token:
+      dockerSecret: ai-stand-authentik-bootstrap-token
+      consumers:
+      - authentik
+    ssh-key-delivery-token:
+      dockerSecret: ai-stand-ssh-key-delivery-token
+      consumers:
+      - ssh-key-delivery
+    authentik-postgres-password:
+      dockerSecret: ai-stand-authentik-postgres-password
+      consumers:
+      - authentik
+    openclaw-tenant-authentik-api-token:
+      dockerSecret: ai-stand-openclaw-tenant-authentik-token
+      consumers:
+      - openclaw
+    openwebui-secret-key:
+      dockerSecret: ai-stand-openwebui-secret-key
+      consumers:
+      - openwebui
+    agentgateway-openclaw-token:
+      dockerSecret: ai-stand-agentgateway-openclaw-token
+      consumers:
+      - agentgateway
+      - openclaw
+    authentik-bootstrap-password:
+      dockerSecret: ai-stand-authentik-bootstrap-password
+      consumers:
+      - authentik
+    authentik-coder-client-secret:
+      dockerSecret: ai-stand-authentik-coder-client-secret
+      consumers:
+      - authentik
+      - coder
+    authentik-openwebui-client-secret:
+      dockerSecret: ai-stand-authentik-openwebui-client-secret
+      consumers:
+      - authentik
+      - openwebui
+    authentik-portainer-client-secret:
+      dockerSecret: ai-stand-authentik-portainer-client-secret
+      consumers:
+      - authentik
+      - portainer
+    authentik-gitea-client-secret:
+      dockerSecret: ai-stand-authentik-gitea-client-secret
+      consumers:
+      - authentik
+      - gitea
+    ssh-key-delivery-authentik-api-token:
+      dockerSecret: ai-stand-ssh-key-delivery-authentik-token
+      consumers:
+      - ssh-key-delivery
+    coder-reconcile-authentik-token:
+      consumers:
+      - coder
+    coder-reconcile-api-token:
+      consumers:
+      - coder
+    coder-admin-password:
+      consumers:
+      - coder
+    coder-template-publisher-token:
+      consumers:
+      - coder
+    authentik-secret-key:
+      dockerSecret: ai-stand-authentik-secret-key
+      consumers:
+      - authentik
+    agentgateway-postgres-password:
+      dockerSecret: ai-stand-agentgateway-postgres-password
+      consumers:
+      - agentgateway
+    agentgateway-oidc-cookie-secret:
+      consumers:
+      - agentgateway
+    agentgateway-openwebui-token:
+      consumers:
+      - agentgateway
+      - openwebui
+    agentgateway-coder-token:
+      consumers:
+      - agentgateway
+      - coder
+    coder-postgres-password:
+      dockerSecret: ai-stand-coder-postgres-password
+      consumers:
+      - coder
+    openclaw-gateway-token:
+      dockerSecret: ai-stand-openclaw-gateway-token
+      consumers:
+      - openclaw
+    openclaw-telegram-bot-token:
+      consumers:
+      - openclaw
+    openclaw-tenants-authentik-token:
+      consumers:
+      - openclaw
+    gitea-postgres-password:
+      dockerSecret: ai-stand-gitea-postgres-password
+      consumers:
+      - gitea
+    gitea-reconcile-api-token:
+      consumers:
+      - gitea
+    authentik-agentgateway-client-secret:
+      dockerSecret: ai-stand-authentik-agentgateway-client-secret
+      consumers:
+      - authentik
+      - agentgateway
+    readonly-mcp-authentik-api-token:
+      dockerSecret: ai-stand-readonly-mcp-authentik-api-token
+      consumers:
+      - mcp
+    authentik-metamcp-client-secret:
+      dockerSecret: ai-stand-authentik-metamcp-client-secret
+      consumers:
+      - authentik
+      - mcp
+    metamcp-postgres-password:
+      consumers:
+      - mcp
+    metamcp-better-auth-secret:
+      consumers:
+      - mcp
+    metamcp-bootstrap-password:
+      consumers:
+      - mcp
+    certbot-dns-selectel:
+      consumers:
+      - nginx-certbot
+    certbot-receiver-token:
+      dockerSecret: ai-stand-certbot-receiver-token
+      consumers:
+      - nginx-certbot
+    portainer-admin-password:
+      consumers:
+      - portainer
+    gitea-ssh-sync-authentik-api-token:
+      dockerSecret: ai-stand-gitea-ssh-sync-authentik-token
+      consumers:
+      - gitea-ssh-sync
+    gitea-ssh-sync-gitea-token:
+      dockerSecret: ai-stand-gitea-ssh-sync-gitea-token
+      consumers:
+      - gitea-ssh-sync
+    mcp-reconsiler-authentik-token:
+      consumers:
+      - mcp-reconcile
+    jira-mcp-reconsiler-authentik-token:
+      consumers:
+      - mcp-reconcile
+    confluence-mcp-reconsiler-authentik-token:
+      consumers:
+      - mcp-reconcile
+    imap-mcp-reconsiler-authentik-token:
+      consumers:
+      - mcp-reconcile
+    webdav-mcp-reconsiler-authentik-token:
+      consumers:
+      - mcp-reconcile
+    exchange-mcp-reconsiler-authentik-token:
+      consumers:
+      - mcp-reconcile
+    openwebui-reconsiler-authentik-token:
+      consumers:
+      - openwebui-reconcile
+    llama-cpp-reconsiler-authentik-token:
+      consumers:
+      - llama-cpp-reconcile
+    openclaw-reconsiler-authentik-token:
+      consumers:
+      - openclaw-reconcile
+      dockerSecret: ai-stand-openclaw-reconsiler-authentik-token-v1
+    coder-reconsiler-authentik-token:
+      consumers:
+      - coder-reconcile
+      dockerSecret: ai-stand-coder-reconsiler-authentik-token-v1
+    gitea-reconsiler-authentik-token:
+      consumers:
+      - gitea-reconcile
+      dockerSecret: ai-stand-gitea-reconsiler-authentik-token-v1
+  installation: kurkin-family__labs__m01

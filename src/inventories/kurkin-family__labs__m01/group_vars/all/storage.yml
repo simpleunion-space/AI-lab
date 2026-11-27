@@ -1,0 +1,5 @@
+ai_stand_storage:
+  storage:
+    root: /mnt/storage
+    uid: 10000
+    gid: 20000

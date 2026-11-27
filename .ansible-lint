@@ -1,0 +1,11 @@
+profile: basic
+offline: true
+exclude_paths:
+  - src/roles/*/files/
+  - src/roles/*/data/ownership.yml
+  - src/inventories/*/group_vars/
+  - src/inventories/*/host_vars/
+  - src/checks/
+  - src/runtime/
+skip_list:
+  - var-naming[no-role-prefix]

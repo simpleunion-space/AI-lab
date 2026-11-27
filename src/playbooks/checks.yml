@@ -1,0 +1,44 @@
+---
+- name: Check the running installation
+  hosts: swarm_deployer
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Load installation settings
+      ansible.builtin.import_tasks: tasks/context.yml
+
+    - name: Validate the selected check
+      ansible.builtin.assert:
+        that:
+          - ai_stand_release_root is defined
+          - ai_stand_selected_scope in ['full', 'component', 'reconcile']
+          - >-
+            ai_stand_selected_scope == 'full' or
+            (ai_stand_selected_scope == 'component' and
+             ai_stand_selected_name in ai_stand_profile.components + ['docker-swarm', 'firewall']) or
+            (ai_stand_selected_scope == 'reconcile' and
+             (ai_stand_selected_name ~ '-reconcile') in ai_stand_profile.reconciles)
+
+    - name: Preserve the delegated SSH agent for host checks
+      ansible.builtin.import_tasks: tasks/forwarded_agent.yml
+
+    - name: Run component and infrastructure checks
+      ansible.builtin.include_role:
+        name: checks
+      vars:
+        ai_stand_check_scope: component
+        ai_stand_check_name: "{{ 'all' if ai_stand_selected_scope == 'full' else ai_stand_selected_name }}"
+      when: ai_stand_selected_scope in ['full', 'component']
+
+    - name: Run reconcile checks
+      ansible.builtin.include_role:
+        name: checks
+      vars:
+        ai_stand_check_scope: reconcile
+        ai_stand_check_name: "{{ ai_stand_reconcile | regex_replace('-reconcile$', '') }}"
+      loop: >-
+        {{ ai_stand_profile.reconciles if ai_stand_selected_scope == 'full'
+           else [ai_stand_selected_name ~ '-reconcile'] }}
+      loop_control:
+        loop_var: ai_stand_reconcile
+      when: ai_stand_selected_scope in ['full', 'reconcile']

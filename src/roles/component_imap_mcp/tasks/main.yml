@@ -1,0 +1,14 @@
+---
+- name: Verify a readable backup before imap-mcp publication
+  ansible.builtin.include_role:
+    name: backup
+  vars:
+    ai_stand_backup_component: imap-mcp
+
+- name: Publish imap-mcp
+  ansible.builtin.include_role:
+    name: swarm
+    tasks_from: publish
+  vars:
+    ai_stand_publication_scope: component
+    ai_stand_publication_name: imap-mcp

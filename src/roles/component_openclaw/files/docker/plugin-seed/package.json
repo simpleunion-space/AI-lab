@@ -1,0 +1,9 @@
+{
+  "name": "ai-stand-openclaw-plugin-seed",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "@openclaw/acpx": "2026.11.10",
+    "@openclaw/memory-lancedb": "2026.11.10"
+  }
+}

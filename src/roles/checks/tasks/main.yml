@@ -1,0 +1,34 @@
+---
+- name: Check the selected component or reconcile on the publication manager
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -B
+      - "{{ ai_stand_runtime }}/runtime/entrypoint.py"
+      - check
+      - --installation
+      - "{{ ai_stand_profile.installation }}"
+      - --scope
+      - "{{ ai_stand_check_scope }}"
+      - --name
+      - "{{ ai_stand_check_name }}"
+  environment:
+    DOCKER_HOST: unix:///var/run/docker.sock
+    AI_STAND_SSO_BROWSER_IMAGE: "{{ ai_stand_profile.composeEnvironment.get('AI_STAND_SSO_BROWSER_IMAGE', '') }}"
+    AI_STAND_CHECK_LOCAL_HOST: "{{ ai_stand_profile.nodes[ai_stand_profile.deploymentNode].hostname }}"
+    SSH_AUTH_SOCK: "{{ ai_stand_forwarded_agent.stdout }}"
+  register: ai_stand_check_result
+  changed_when: false
+  failed_when: false
+
+- name: Report check results
+  ansible.builtin.debug:
+    msg: "{{ ai_stand_check_result.stdout_lines | select('match', '^(PASS|FAIL|SKIP) ') | list }}"
+
+- name: Require a successful check result
+  ansible.builtin.assert:
+    that:
+      - ai_stand_check_result.rc == 0
+      - ai_stand_check_result.stdout_lines | select('match', '^(PASS|SKIP) ') | list | length > 0
+      - ai_stand_check_result.stdout_lines | select('match', '^FAIL ') | list | length == 0
+    fail_msg: "The selected check failed. Review its safe PASS, FAIL and SKIP results above."

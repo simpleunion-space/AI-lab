@@ -1,0 +1,6 @@
+ai_stand_authentik:
+  authentik:
+    identityIssuerPath: /application/o/stand
+    openWebUIModelGroups:
+    - ai-users
+    profileAccountAttributes: {}

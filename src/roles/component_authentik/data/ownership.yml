@@ -1,0 +1,46 @@
+authentik:
+  description: Authentik server, workers, database, Redis, icons and identity data
+  services:
+  - name: ai-stand_authentik-postgresql
+    namespace: ai-stand
+    stopOrder: 40
+    nodeSlot: AI01
+  - name: ai-stand_authentik-redis
+    namespace: ai-stand
+    stopOrder: 30
+    nodeSlot: AI01
+  - name: ai-stand_authentik-worker
+    namespace: ai-stand
+    stopOrder: 20
+    nodeSlot: AI01
+  - name: ai-stand_authentik-server
+    namespace: ai-stand
+    stopOrder: 10
+    nodeSlot: AI01
+  paths:
+  - nodeSlot: AI01
+    path: authentik-data
+    mode: '0750'
+    uid: 10000
+    gid: 20000
+    create:
+    - postgresql
+    - redis
+    - server
+    - server/data
+    - server/templates
+    - icons
+  secretFilesToReset:
+  - authentik-bootstrap-password
+  - authentik-bootstrap-token
+  - authentik-postgres-password
+  - authentik-secret-key
+  dockerSecretsToRemove:
+  - ai-stand-authentik-secret-key
+  - ai-stand-authentik-postgres-password
+  - ai-stand-authentik-bootstrap-token
+  - ai-stand-authentik-bootstrap-password
+  dependencies: []
+  reprepareStages:
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=component NAME=authentik
+  - make tests INSTALLATION=@installation@ SCOPE=component NAME=authentik

@@ -1,0 +1,15 @@
+openclaw-reconcile:
+  description: Dedicated ai-stand reconcile service
+  services:
+  - name: ai-stand_openclaw-reconcile
+    namespace: ai-stand
+    stopOrder: 1
+    nodeSlot: AI02
+  paths: []
+  secretFilesToReset:
+  - openclaw-reconsiler-authentik-token
+  dockerSecretsToRemove:
+  - ai-stand-openclaw-reconsiler-authentik-token-v1
+  dependencies: []
+  reprepareStages: []
+  reprepareNotes: []

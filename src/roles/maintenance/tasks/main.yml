@@ -1,0 +1,39 @@
+---
+- name: Select the host which owns the maintenance operation
+  ansible.builtin.set_fact:
+    ai_stand_operation_owner: >-
+      {{ ai_stand_profile.owners['llama-cpp']
+         if ai_stand_selected_name in ['llama-cpp-release', 'llama-cpp-runtime-upgrade']
+         else ai_stand_profile.deploymentNode }}
+
+- name: Read the forwarded agent on the operation owner
+  ansible.builtin.command:
+    argv: [printenv, SSH_AUTH_SOCK]
+  become: false
+  delegate_to: "{{ ai_stand_operation_owner }}"
+  register: ai_stand_operation_agent
+  changed_when: false
+
+- name: Run the selected owner transaction
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -B
+      - "{{ ai_stand_runtime }}/runtime/entrypoint.py"
+      - operation
+      - --installation
+      - "{{ ai_stand_profile.installation }}"
+      - --name
+      - "{{ ai_stand_selected_name }}"
+      - "--run-id={{ ai_stand_run_id | default('') }}"
+  delegate_to: "{{ ai_stand_operation_owner }}"
+  environment:
+    SSH_AUTH_SOCK: "{{ ai_stand_operation_agent.stdout }}"
+  register: ai_stand_maintenance_result
+  changed_when: >-
+    ai_stand_selected_name != 'mcp-instances-plan'
+    and 'unchanged' not in ai_stand_maintenance_result.stdout
+
+- name: Report the maintenance result
+  ansible.builtin.debug:
+    var: ai_stand_maintenance_result.stdout_lines

@@ -1,0 +1,8 @@
+name: "ai-lab"
+
+services:
+  tests:
+    extends:
+      file: build.yaml
+      service: build
+    command: ["python", "-B", "tools/scripts/tests.py"]

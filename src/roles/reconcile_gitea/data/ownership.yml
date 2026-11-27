@@ -1,0 +1,15 @@
+gitea-reconcile:
+  description: Dedicated ai-stand reconcile service
+  services:
+  - name: ai-stand_gitea-reconcile
+    namespace: ai-stand
+    stopOrder: 1
+    nodeSlot: AI02
+  paths: []
+  secretFilesToReset:
+  - gitea-reconsiler-authentik-token
+  dockerSecretsToRemove:
+  - ai-stand-gitea-reconsiler-authentik-token-v1
+  dependencies: []
+  reprepareStages: []
+  reprepareNotes: []

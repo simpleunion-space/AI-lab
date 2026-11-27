@@ -1,0 +1,44 @@
+---
+- name: Validate Compose and calculate the publication order
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Load installation settings
+      ansible.builtin.import_tasks: tasks/context.yml
+
+    - name: Validate and render the local release
+      block:
+        - name: Package the selected inventory and role files
+          ansible.builtin.include_role:
+            name: release
+            tasks_from: package
+
+        - name: Render the release Compose files
+          ansible.builtin.command:
+            argv:
+              - "{{ ansible_playbook_python }}"
+              - -B
+              - "{{ ai_stand_package.path }}/release/ai-stand/runtime/entrypoint.py"
+              - plan
+              - --installation
+              - "{{ ai_stand_profile.installation }}"
+          changed_when: false
+          register: ai_stand_plan
+
+        - name: Report the rendered service inventory
+          ansible.builtin.debug:
+            var: ai_stand_plan.stdout_lines
+
+        - name: Report role order and MCP image pins
+          ansible.builtin.debug:
+            msg:
+              order: "{{ ai_stand_context.order }}"
+              missing_mcp_images: "{{ ai_stand_context.missing_mcp_images }}"
+              local_mcp_image_targets: "{{ ai_stand_context.local_mcp_image_targets }}"
+      always:
+        - name: Remove the temporary local package
+          ansible.builtin.file:
+            path: "{{ ai_stand_package.path }}"
+            state: absent
+          when: ai_stand_package.path is defined

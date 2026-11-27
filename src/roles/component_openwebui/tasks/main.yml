@@ -1,0 +1,26 @@
+---
+- name: Verify a readable backup before openwebui publication
+  ansible.builtin.include_role:
+    name: backup
+  vars:
+    ai_stand_backup_component: openwebui
+
+- name: Prepare Open WebUI model identity configuration on its owner
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -B
+      - "{{ ai_stand_runtime }}/components/openwebui/prepare_host.py"
+      - "{{ ai_stand_runtime }}/deployment.json"
+      - "{{ (ai_stand_profile.nodes[ai_stand_profile.owners.openwebui].storage | default(ai_stand_profile.storage)).root }}"
+      - "{{ ai_stand_profile.domains.authentik }}"
+  delegate_to: "{{ ai_stand_profile.owners.openwebui }}"
+  changed_when: false
+
+- name: Publish openwebui
+  ansible.builtin.include_role:
+    name: swarm
+    tasks_from: publish
+  vars:
+    ai_stand_publication_scope: component
+    ai_stand_publication_name: openwebui

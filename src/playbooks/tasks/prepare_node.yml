@@ -1,0 +1,26 @@
+---
+- name: Prepare the private release transfer path
+  ansible.builtin.include_role:
+    name: host_prepare
+    tasks_from: stage
+
+- name: Deliver the immutable release
+  ansible.builtin.include_role:
+    name: release
+
+- name: Prepare host packages and storage
+  ansible.builtin.include_role:
+    name: host_prepare
+
+- name: Prepare firewall before Swarm membership
+  ansible.builtin.include_role:
+    name: firewall
+
+- name: Verify or establish Swarm membership and labels
+  ansible.builtin.include_role:
+    name: swarm
+
+- name: Prepare configured GPU devices
+  ansible.builtin.include_role:
+    name: host_prepare
+    tasks_from: gpu

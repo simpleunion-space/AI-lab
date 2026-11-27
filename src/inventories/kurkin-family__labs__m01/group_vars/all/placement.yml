@@ -1,0 +1,360 @@
+ai_stand_service_placement:
+  authentik:
+    authentik-postgresql:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.authentik == true
+      nodes:
+      - ai01
+      replicas: 1
+    authentik-redis:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.authentik == true
+      nodes:
+      - ai01
+      replicas: 1
+    authentik-server:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.authentik == true
+      nodes:
+      - ai01
+      replicas: 1
+    authentik-worker:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.authentik == true
+      nodes:
+      - ai01
+      replicas: 1
+  nginx:
+    nginx:
+      mode: global
+      constraints:
+      - node.role == manager
+      group: swarm_managers
+  certbot:
+    cert-receiver:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.cert-receiver == true
+      nodes:
+      - ai02
+      replicas: 1
+  agentgateway:
+    agentgateway-postgres:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.agentgateway == true
+      nodes:
+      - ai01
+      replicas: 1
+    agentgateway:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.agentgateway == true
+      nodes:
+      - ai01
+      replicas: 1
+    openclaw-model-access-authorizer:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.agentgateway == true
+      nodes:
+      - ai01
+      replicas: 1
+  llama-cpp:
+    llamacpp01:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.llamacpp01 == true
+      nodes:
+      - ai01
+      replicas: 1
+    llamacpp02:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.llamacpp02 == true
+      nodes:
+      - ai02
+      replicas: 1
+  openwebui:
+    openwebui:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.openwebui == true
+      nodes:
+      - ai01
+      replicas: 1
+  openclaw:
+    openclaw-gateway:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.openclaw == true
+      nodes:
+      - ai02
+      replicas: 0
+    docker-socket-proxy-openclaw:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.openclaw == true
+      nodes:
+      - ai02
+      replicas: 0
+  coder:
+    coder-postgresql:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.coder == true
+      nodes:
+      - ai02
+      replicas: 1
+    coder:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.coder == true
+      nodes:
+      - ai02
+      replicas: 1
+    docker-socket-proxy-coder:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.coder == true
+      nodes:
+      - ai02
+      replicas: 1
+  gitea:
+    gitea-postgresql:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.gitea == true
+      nodes:
+      - ai01
+      replicas: 1
+    gitea:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.gitea == true
+      nodes:
+      - ai01
+      replicas: 1
+  portainer:
+    portainer-agent:
+      mode: global
+      constraints:
+      - node.platform.os == linux
+      group: ai_stand_nodes
+    portainer:
+      mode: replicated
+      constraints:
+      - node.role == manager
+      - node.labels.ai-stand.portainer == true
+      nodes:
+      - ai01
+      replicas: 1
+  jira-mcp:
+    jira-readonly-mcp:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.agentgateway == true
+      nodes:
+      - ai01
+      replicas: 1
+  confluence-mcp:
+    confluence-readonly-mcp:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.agentgateway == true
+      nodes:
+      - ai01
+      replicas: 1
+  imap-mcp:
+    imap-readonly-mcp:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.agentgateway == true
+      nodes:
+      - ai01
+      replicas: 1
+  webdav-mcp:
+    webdav-readonly-mcp:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.agentgateway == true
+      nodes:
+      - ai01
+      replicas: 1
+  exchange-mcp:
+    exchange-readonly-mcp:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.agentgateway == true
+      nodes:
+      - ai01
+      replicas: 1
+  nginx-reconcile:
+    nginx-reconcile:
+      mode: global
+      constraints:
+      - node.role == manager
+      group: swarm_managers
+      with_service:
+      - nginx
+      - nginx
+  certbot-reconcile:
+    certbot-reconcile:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.reconcile-host == true
+      nodes:
+      - ai01
+      replicas: 1
+      with_owner: certbot
+  agentgateway-reconcile:
+    agentgateway-reconcile:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.agentgateway == true
+      nodes:
+      - ai01
+      replicas: 1
+      with_service:
+      - agentgateway
+      - agentgateway
+  llama-cpp-reconcile:
+    llama-cpp-reconcile:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.llamacpp01 == true
+      nodes:
+      - ai01
+      replicas: 1
+      with_service:
+      - llama-cpp
+      - llamacpp01
+    llama-cpp-reconcile-ai02:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.llamacpp02 == true
+      nodes:
+      - ai02
+      replicas: 1
+      with_service:
+      - llama-cpp
+      - llamacpp02
+  openwebui-reconcile:
+    openwebui-reconcile:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.reconcile-host == true
+      nodes:
+      - ai01
+      replicas: 1
+      with_service:
+      - openwebui
+      - openwebui
+  openclaw-reconcile:
+    openclaw-reconcile:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.openclaw == true
+      nodes:
+      - ai02
+      replicas: 1
+      with_service:
+      - openclaw
+      - openclaw-gateway
+  coder-reconcile:
+    coder-reconcile:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.coder == true
+      nodes:
+      - ai02
+      replicas: 1
+      with_service:
+      - coder
+      - coder
+  gitea-reconcile:
+    gitea-reconcile:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.gitea == true
+      nodes:
+      - ai01
+      replicas: 1
+      with_service:
+      - gitea
+      - gitea
+  jira-mcp-reconcile:
+    jira-mcp-reconcile:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.agentgateway == true
+      nodes:
+      - ai01
+      replicas: 1
+      with_service:
+      - jira-mcp
+      - jira-readonly-mcp
+  confluence-mcp-reconcile:
+    confluence-mcp-reconcile:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.agentgateway == true
+      nodes:
+      - ai01
+      replicas: 1
+      with_service:
+      - confluence-mcp
+      - confluence-readonly-mcp
+  imap-mcp-reconcile:
+    imap-mcp-reconcile:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.agentgateway == true
+      nodes:
+      - ai01
+      replicas: 1
+      with_service:
+      - imap-mcp
+      - imap-readonly-mcp
+  webdav-mcp-reconcile:
+    webdav-mcp-reconcile:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.agentgateway == true
+      nodes:
+      - ai01
+      replicas: 1
+      with_service:
+      - webdav-mcp
+      - webdav-readonly-mcp
+  exchange-mcp-reconcile:
+    exchange-mcp-reconcile:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.agentgateway == true
+      nodes:
+      - ai01
+      replicas: 1
+      with_service:
+      - exchange-mcp
+      - exchange-readonly-mcp
+  portainer-reconcile:
+    portainer-reconcile:
+      mode: replicated
+      constraints:
+      - node.labels.ai-stand.portainer == true
+      nodes:
+      - ai01
+      replicas: 1
+      with_service:
+      - portainer
+      - portainer
+ai_stand_shared_owners:
+  nginx: ai02
+  certbot: ai01
+  llama-cpp: ai01
+ai_stand_nginx_owner_label: ai-stand.openclaw

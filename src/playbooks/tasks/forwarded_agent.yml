@@ -1,0 +1,13 @@
+---
+- name: Read the forwarded SSH agent socket before privilege escalation
+  ansible.builtin.command:
+    argv: [printenv, SSH_AUTH_SOCK]
+  become: false
+  register: ai_stand_forwarded_agent
+  changed_when: false
+
+- name: Require the forwarded SSH agent for protected host operations
+  ansible.builtin.assert:
+    that:
+      - ai_stand_forwarded_agent.stdout is match('^/[^\\s]+$')
+    fail_msg: "The selected host did not receive the dedicated setup SSH agent."

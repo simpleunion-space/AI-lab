@@ -1,0 +1,75 @@
+coder:
+  description: Coder control plane, database, workspace containers and workspace volumes
+  services:
+  - name: ai-stand_coder
+    namespace: ai-stand
+    stopOrder: 10
+    nodeSlot: AI02
+  - name: ai-stand_coder-postgresql
+    namespace: ai-stand
+    stopOrder: 20
+    nodeSlot: AI02
+  - name: ai-stand_docker-socket-proxy-coder
+    namespace: ai-stand
+    stopOrder: 30
+    nodeSlot: AI02
+  paths:
+  - uid: 10000
+    gid: 20000
+    path: coder-data
+    mode: '0750'
+    nodeSlot: AI02
+    create:
+    - postgres
+    - server
+  - uid: 0
+    gid: 0
+    path: ai-stand-data/coder-reconcile-credentials
+    mode: '0700'
+    nodeSlot: AI02
+  containerSelectors:
+  - nodeSlot: AI02
+    label: com.coder.workspace.id
+    valueRegex: .+
+  - nodeSlot: AI02
+    nameRegex: ^coder-[A-Za-z0-9_.-]+-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+  volumeSelectors:
+  - driver: local
+    nameRegex: ^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$
+    labels:
+      com.coder.workspace.id: .+
+    nodeSlot: AI02
+  - driver: local
+    nameRegex: ^coder-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-[A-Za-z0-9_.-]+$
+    nodeSlot: AI02
+  externalBindMounts:
+  - ownerComponent: ssh-key-delivery
+    sourceRoot: ssh-key-delivery-data/users
+    destination: /run/ai-stand/ssh
+  secretFilesToReset:
+  - authentik-coder-client-secret
+  - coder-admin-password
+  - coder-postgres-password
+  - coder-template-publisher-token
+  - coder-reconcile-authentik-token
+  - coder-reconcile-api-token
+  preserveSecretFiles:
+  - authentik-coder-client-secret
+  dockerSecretsToRemove:
+  - ai-stand-coder-postgres-password
+  - ai-stand-authentik-coder-client-secret
+  dependencies:
+  - authentik
+  - ssh-key-delivery
+  - gitea
+  reprepareStages:
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=component NAME=coder
+  - Сверить штатный MCP-провайдер Coder на назначенном узле по README.
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=reconcile NAME=coder
+  - make tests INSTALLATION=@installation@ SCOPE=component NAME=coder
+  networkSelectors:
+  - nodeSlot: AI02
+    labels:
+      com.coder.workspace.id: .+
+  - nodeSlot: AI02
+    nameRegex: ^coder-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-.+$

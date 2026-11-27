@@ -1,0 +1,14 @@
+openwebui-reconcile:
+  description: Dedicated ai-stand reconcile service
+  services:
+  - name: ai-stand_openwebui-reconcile
+    namespace: ai-stand
+    stopOrder: 1
+    nodeSlot: AI01
+  paths: []
+  secretFilesToReset:
+  - openwebui-reconsiler-authentik-token
+  dockerSecretsToRemove: []
+  dependencies: []
+  reprepareStages: []
+  reprepareNotes: []

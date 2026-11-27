@@ -1,0 +1,66 @@
+---
+- name: Select the inventory Swarm host configuration
+  ansible.builtin.set_fact:
+    ai_stand_local_swarm_node: "{{ ai_stand_profile.nodes[inventory_hostname] }}"
+
+- name: Inspect local Swarm membership
+  ansible.builtin.command:
+    argv:
+      - docker
+      - info
+      - --format
+      - "{% raw %}{{json .Swarm}}{% endraw %}"
+  register: ai_stand_local_swarm_info
+  changed_when: false
+
+- name: Request only the required role's join token from the designated manager
+  ansible.builtin.command:
+    argv: [docker, swarm, join-token, --quiet, "{{ ai_stand_local_swarm_node.role }}"]
+  delegate_to: "{{ ai_stand_profile.deploymentNode }}"
+  register: ai_stand_join_token
+  when:
+    - (ai_stand_local_swarm_info.stdout | from_json).LocalNodeState == 'inactive'
+    - ai_stand_local_swarm_node.allowNewHost | default(false)
+    - inventory_hostname != ai_stand_profile.deploymentNode
+  changed_when: false
+  no_log: true
+
+- name: Validate active membership or join the explicitly permitted host
+  ansible.builtin.command:
+    argv: >-
+      {{ ['python3', '-B', ai_stand_runtime ~ '/tools/host_prepare.py', '--profile',
+         ai_stand_runtime ~ '/deployment.json', '--phase', 'membership', '--node', inventory_hostname,
+         '--host-ip', ai_stand_local_swarm_node.address, '--manager-address',
+         ai_stand_profile.nodes[ai_stand_profile.deploymentNode].address]
+         + (['--new-host'] if ai_stand_local_swarm_node.allowNewHost | default(false) else [])
+         + (['--manager-token-stdin'] if ai_stand_join_token.stdout | default('') else []) }}
+    stdin: "{{ ai_stand_join_token.stdout | default('') }}"
+  register: ai_stand_membership
+  changed_when: ai_stand_membership.rc == 0 and (ai_stand_membership.stdout | from_json).changed
+  no_log: "{{ (ai_stand_join_token.stdout | default('')) | length > 0 }}"
+
+- name: Bound successful membership to the local Swarm node ID
+  ansible.builtin.set_fact:
+    ai_stand_membership_id: "{{ (ai_stand_membership.stdout | from_json).nodeId }}"
+  no_log: true
+
+- name: Apply only inventory-owned labels to the attested node
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -B
+      - "{{ ai_stand_runtime }}/tools/host_prepare.py"
+      - --profile
+      - "{{ ai_stand_runtime }}/deployment.json"
+      - --phase
+      - labels
+      - --node
+      - "{{ inventory_hostname }}"
+      - --node-id
+      - "{{ ai_stand_membership_id }}"
+  delegate_to: "{{ ai_stand_profile.deploymentNode }}"
+  register: ai_stand_swarm_labels
+  changed_when: ai_stand_swarm_labels.rc == 0 and (ai_stand_swarm_labels.stdout | from_json).changed
+  until: ai_stand_swarm_labels.rc == 0
+  retries: 15
+  delay: 2

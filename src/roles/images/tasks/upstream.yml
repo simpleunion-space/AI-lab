@@ -1,0 +1,43 @@
+---
+- name: Check the configured external image on its target host
+  ansible.builtin.command:
+    argv:
+      - docker
+      - --host
+      - unix:///var/run/docker.sock
+      - image
+      - inspect
+      - --format
+      - "{% raw %}{{.Id}}{% endraw %}"
+      - "{{ ai_stand_required_image.ref }}"
+  delegate_to: "{{ ai_stand_required_image.node }}"
+  register: ai_stand_upstream_inspect
+  changed_when: false
+  failed_when: >-
+    (ai_stand_upstream_inspect.rc != 0 and
+     'No such image' not in ai_stand_upstream_inspect.stderr and 'No such object' not in ai_stand_upstream_inspect.stderr) or
+    (ai_stand_upstream_inspect.rc == 0 and not ai_stand_upstream_inspect.stdout is match('^sha256:[a-f0-9]{64}$'))
+
+- name: Pull the required external image
+  ansible.builtin.command:
+    argv: [docker, --host, "unix:///var/run/docker.sock", image, pull, "{{ ai_stand_required_image.ref }}"]
+  delegate_to: "{{ ai_stand_required_image.node }}"
+  when: ai_stand_upstream_inspect.rc != 0
+  changed_when: true
+
+- name: Confirm the external image is addressable by the configured reference
+  ansible.builtin.command:
+    argv:
+      - docker
+      - --host
+      - unix:///var/run/docker.sock
+      - image
+      - inspect
+      - --format
+      - "{% raw %}{{.Id}}{% endraw %}"
+      - "{{ ai_stand_required_image.ref }}"
+  delegate_to: "{{ ai_stand_required_image.node }}"
+  register: ai_stand_upstream_attestation
+  changed_when: false
+  failed_when: ai_stand_upstream_attestation.rc != 0 or not ai_stand_upstream_attestation.stdout is match('^sha256:[a-f0-9]{64}$')
+  when: ai_stand_upstream_inspect.rc != 0

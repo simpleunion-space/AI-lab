@@ -1,0 +1,24 @@
+Port 22
+AddressFamily inet
+ListenAddress 0.0.0.0
+HostKey /run/secrets/ssh-host-key
+PidFile /run/sshd.pid
+UsePAM no
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AuthenticationMethods publickey
+PubkeyAuthentication yes
+AuthorizedKeysFile /run/secrets/authorized-keys
+StrictModes no
+AllowUsers sandbox
+AllowAgentForwarding yes
+AllowTcpForwarding no
+X11Forwarding no
+PermitTunnel no
+PermitUserEnvironment no
+PermitTTY yes
+PrintMotd no
+SetEnv DISABLE_AUTOUPDATER=1 KIMI_CODE_NO_AUTO_UPDATE=1
+Subsystem sftp internal-sftp
+LogLevel VERBOSE

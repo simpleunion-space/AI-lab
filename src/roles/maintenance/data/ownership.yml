@@ -1,0 +1,299 @@
+gitea-ssh-sync:
+  description: Gitea public-key synchronizer and its service credentials
+  services:
+  - name: ai-stand_gitea-ssh-sync
+    namespace: ai-stand
+    stopOrder: 10
+    nodeSlot: AI01
+  paths:
+  - nodeSlot: AI01
+    path: ai-stand-data/gitea-ssh-sync
+    mode: '0700'
+    uid: 0
+    gid: 0
+  secretFilesToReset:
+  - gitea-ssh-sync-authentik-api-token
+  - gitea-ssh-sync-gitea-token
+  dockerSecretsToRemove:
+  - ai-stand-gitea-ssh-sync-authentik-token
+  - ai-stand-gitea-ssh-sync-gitea-token
+  dependencies:
+  - authentik
+  - gitea
+  reprepareStages: []
+  reprepareNotes:
+  - 'Retired service: do not redeploy; current SSH key registration is owned by gitea-reconcile.'
+mcp:
+  description: Read-only Jira, Confluence, IMAP, WebDAV and Exchange backends and reconciler state
+  services:
+  - name: ai-stand_jira-readonly-mcp
+    namespace: ai-stand
+    stopOrder: 20
+    nodeSlot: AI01
+  - name: ai-stand_confluence-readonly-mcp
+    namespace: ai-stand
+    stopOrder: 20
+    nodeSlot: AI01
+  - name: ai-stand_imap-readonly-mcp
+    namespace: ai-stand
+    stopOrder: 20
+    nodeSlot: AI01
+  - name: ai-stand_webdav-readonly-mcp
+    namespace: ai-stand
+    stopOrder: 20
+    nodeSlot: AI01
+  - name: ai-stand_exchange-readonly-mcp
+    namespace: ai-stand
+    stopOrder: 20
+    nodeSlot: AI01
+  quiesceServices:
+  - nodeSlot: AI01
+    namespace: ai-stand
+    name: ai-stand_jira-mcp-reconcile
+    stopOrder: 5
+  - nodeSlot: AI01
+    namespace: ai-stand
+    name: ai-stand_confluence-mcp-reconcile
+    stopOrder: 5
+  - nodeSlot: AI01
+    namespace: ai-stand
+    name: ai-stand_imap-mcp-reconcile
+    stopOrder: 5
+  - nodeSlot: AI01
+    namespace: ai-stand
+    name: ai-stand_webdav-mcp-reconcile
+    stopOrder: 5
+  - nodeSlot: AI01
+    namespace: ai-stand
+    name: ai-stand_exchange-mcp-reconcile
+    stopOrder: 5
+  - nodeSlot: AI01
+    namespace: ai-stand
+    name: ai-stand_mcp-reconcile
+    stopOrder: 5
+  paths:
+  - mode: '0700'
+    nodeSlot: AI01
+    gid: 0
+    uid: 0
+    path: readonly-mcp-data/reconciler
+  - nodeSlot: AI02
+    path: ai-stand-data/installation-overrides
+    mode: '0700'
+    uid: 0
+    gid: 0
+  secretFilesToReset:
+  - readonly-mcp-authentik-api-token
+  - metamcp-postgres-password
+  - metamcp-better-auth-secret
+  - metamcp-bootstrap-password
+  - authentik-metamcp-client-secret
+  preserveSecretFiles:
+  - authentik-metamcp-client-secret
+  dockerSecretSelectors:
+  - nameRegex: ^ai-stand-mcp-[A-Za-z0-9-]{1,120}$
+  dockerSecretsToRemove: []
+  dependencies:
+  - authentik
+  - agentgateway
+  - mcp-reconcile
+  reprepareStages:
+  - make ansible-plan INSTALLATION=@installation@
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=component NAME=jira-mcp
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=reconcile NAME=jira-mcp
+  - make tests INSTALLATION=@installation@ SCOPE=component NAME=jira-mcp
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=component NAME=confluence-mcp
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=reconcile NAME=confluence-mcp
+  - make tests INSTALLATION=@installation@ SCOPE=component NAME=confluence-mcp
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=component NAME=imap-mcp
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=reconcile NAME=imap-mcp
+  - make tests INSTALLATION=@installation@ SCOPE=component NAME=imap-mcp
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=component NAME=webdav-mcp
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=reconcile NAME=webdav-mcp
+  - make tests INSTALLATION=@installation@ SCOPE=component NAME=webdav-mcp
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=component NAME=exchange-mcp
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=reconcile NAME=exchange-mcp
+  - make tests INSTALLATION=@installation@ SCOPE=component NAME=exchange-mcp
+  reprepareNotes:
+  - Restore the protected readonly-mcp-data/reconciler directory from its verified backup before applying MCP. Preserve
+    the existing provider sessions and verify each reconcile through checks/run.py after its first completed cycle.
+nginx-certbot:
+  description: Swarm Nginx ingress, local certificate state and cert receiver
+  services:
+  - name: ai-stand-ingress_nginx
+    namespace: ai-stand-ingress
+    stopOrder: 10
+    nodeSlot: AI01
+  - name: ai-stand_cert-receiver
+    namespace: ai-stand
+    stopOrder: 20
+    nodeSlot: AI02
+  - name: ai-stand_certbot-reconcile
+    namespace: ai-stand
+    stopOrder: 1
+    nodeSlot: AI01
+  paths:
+  - nodeSlot: AI01
+    path: certbot-data
+    mode: '0700'
+    uid: 0
+    gid: 0
+  - nodeSlot: AI02
+    path: certbot-data
+    mode: '0700'
+    uid: 0
+    gid: 0
+  - nodeSlot: AI01
+    path: ai-stand-data/nginx-swarm
+    mode: '0700'
+    uid: 0
+    gid: 0
+  - nodeSlot: AI02
+    path: ai-stand-data/nginx-swarm
+    mode: '0700'
+    uid: 0
+    gid: 0
+  secretFilesToReset:
+  - certbot-dns-selectel
+  - certbot-receiver-token
+  preserveSecretFiles:
+  - certbot-dns-selectel
+  - certbot-receiver-token
+  dockerSecretsToRemove: []
+  dependencies:
+  - authentik
+  reprepareStages:
+  - Восстановить защищённые DNS-учётные данные и получить доверенную цепочку TLS на узле выпуска и получателях из
+    inventory.
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=component NAME=nginx
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=reconcile NAME=nginx
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=component NAME=certbot
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=reconcile NAME=certbot
+  - make tests INSTALLATION=@installation@ SCOPE=component NAME=nginx
+  - make tests INSTALLATION=@installation@ SCOPE=component NAME=certbot
+  reprepareNotes:
+  - Восстановить DNS-учётные данные Certbot и токен получателя из защищённой копии. Проверка Nginx требует доверенный
+    сертификат.
+ssh-key-delivery:
+  description: Owner SSH-key projections and delivery services
+  services:
+  - name: ai-stand_ssh-key-sender
+    namespace: ai-stand
+    stopOrder: 10
+    nodeSlot: AI01
+  - name: ai-stand_ssh-key-receiver
+    namespace: ai-stand
+    stopOrder: 20
+    nodeSlot: AI02
+  paths:
+  - nodeSlot: AI02
+    path: ssh-key-delivery-data
+    mode: '0700'
+    uid: 10000
+    gid: 20000
+    create:
+    - users
+    - services
+    - services/openclaw
+  secretFilesToReset:
+  - ssh-key-delivery-authentik-api-token
+  - ssh-key-delivery-token
+  dockerSecretsToRemove:
+  - ai-stand-ssh-key-delivery-authentik-token
+  - ai-stand-ssh-key-delivery-token
+  quiesceServices:
+  - name: ai-stand_coder
+    namespace: ai-stand
+    stopOrder: 5
+    nodeSlot: AI02
+  quiesceContainerSelectors:
+  - nodeSlot: AI02
+    label: com.coder.workspace.id
+    valueRegex: .+
+  - nodeSlot: AI02
+    nameRegex: ^coder-[A-Za-z0-9_.-]+-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+  dependencies:
+  - authentik
+  reprepareStages: []
+  reprepareNotes:
+  - 'Retired service: do not redeploy; OpenClaw creates owner-scoped SSH state and gitea-reconcile registers only
+    public keys.'
+controller:
+  description: Shared installation controller and recurring jobs
+  services:
+  - nodeSlot: AI01
+    namespace: ai-stand
+    name: ai-stand_controller
+    stopOrder: 10
+  paths:
+  - mode: '0700'
+    nodeSlot: AI01
+    gid: 0
+    uid: 0
+    path: ai-stand-data/certbot
+  - mode: '0700'
+    nodeSlot: AI01
+    gid: 0
+    uid: 0
+    path: ai-stand-data/deployment
+  secretFilesToReset: []
+  dockerSecretsToRemove: []
+  dependencies:
+  - authentik
+  reprepareStages: []
+  reprepareNotes:
+  - Исторический общий контроллер выведен из эксплуатации. Действующие reconcile определяет inventory.
+mcp-egress-proxy:
+  description: Transitional MCP proxy retained until direct MCP readiness is checked
+  services:
+  - name: ai-stand_mcp-egress-proxy
+    namespace: ai-stand
+    stopOrder: 10
+    nodeSlot: AI01
+  paths: []
+  secretFilesToReset: []
+  dockerSecretSelectors:
+  - nameRegex: ^ai-stand-mcp-egress-policy-[a-f0-9]{32}$
+  dependencies:
+  - mcp
+  reprepareStages: []
+  reprepareNotes:
+  - Retire only after the replacement MCP endpoints pass their available readiness checks.
+mcp-reconcile:
+  description: Five MCP owners and the retired aggregate service on installations before cutover
+  services:
+  - name: ai-stand_jira-mcp-reconcile
+    namespace: ai-stand
+    stopOrder: 1
+    nodeSlot: AI01
+  - name: ai-stand_confluence-mcp-reconcile
+    namespace: ai-stand
+    stopOrder: 1
+    nodeSlot: AI01
+  - name: ai-stand_imap-mcp-reconcile
+    namespace: ai-stand
+    stopOrder: 1
+    nodeSlot: AI01
+  - name: ai-stand_webdav-mcp-reconcile
+    namespace: ai-stand
+    stopOrder: 1
+    nodeSlot: AI01
+  - name: ai-stand_exchange-mcp-reconcile
+    namespace: ai-stand
+    stopOrder: 1
+    nodeSlot: AI01
+  - name: ai-stand_mcp-reconcile
+    namespace: ai-stand
+    stopOrder: 1
+    nodeSlot: AI01
+  paths: []
+  secretFilesToReset:
+  - jira-mcp-reconsiler-authentik-token
+  - confluence-mcp-reconsiler-authentik-token
+  - imap-mcp-reconsiler-authentik-token
+  - webdav-mcp-reconsiler-authentik-token
+  - exchange-mcp-reconsiler-authentik-token
+  dockerSecretsToRemove: []
+  dependencies: []
+  reprepareStages: []
+  reprepareNotes: []

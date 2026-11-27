@@ -1,0 +1,16 @@
+---
+- name: Configure trusted access and exact inventory Swarm peers
+  ansible.builtin.command:
+    argv: >-
+      {{ ['python3', '-B', ai_stand_runtime ~ '/tools/host_prepare.py', '--profile',
+          ai_stand_runtime ~ '/deployment.json', '--phase', 'firewall', '--node', inventory_hostname,
+          '--host-ip', ai_stand_node.address]
+         + (ai_stand_profile.hostPreparation.trustedCidrs | map('regex_replace', '^', '--trusted-cidr=') | list)
+         + (ai_stand_firewall_peers | map('regex_replace', '^', '--peer-ip=') | list)
+         + (['--new-host'] if ai_stand_node.allowNewHost | default(false) else []) }}
+  vars:
+    ai_stand_node: "{{ ai_stand_profile.nodes[inventory_hostname] }}"
+    ai_stand_firewall_peers: >-
+      {{ ai_stand_profile.nodes | dict2items | rejectattr('key', 'equalto', inventory_hostname)
+        | map(attribute='value.address') | list }}
+  changed_when: false

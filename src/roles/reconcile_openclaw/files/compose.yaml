@@ -1,0 +1,102 @@
+services:
+  openclaw-reconcile:
+    image: ${OPENCLAW_RECONCILE_IMAGE:?OPENCLAW_RECONCILE_IMAGE is required}
+    entrypoint: ["/usr/bin/python3"]
+    command: ["${AI_STAND_DIR:?AI_STAND_DIR is required}/reconciles/openclaw/reconcile.py"]
+    user: "0:0"
+    read_only: true
+    environment:
+      AI_STAND_REPO: ${AI_STAND_DIR:?AI_STAND_DIR is required}
+      AI_STAND_INSTALLATION: ${AI_STAND_INSTALLATION:?AI_STAND_INSTALLATION is required}
+      STORAGE_ROOT: ${STORAGE_ROOT:?STORAGE_ROOT is required}
+      OPENCLAW_TENANT_CONFIG: /run/secrets/openclaw-tenant-config
+      OPENCLAW_CYCLE_LOCK: /run/lock/ai-stand-openclaw-cycle.lock
+      OPENCLAW_ROUTE_MAP_PORT: "8088"
+      OPENCLAW_ROUTE_MAP_BIND_PEER: openclaw-route-ingress
+      OPENCLAW_EMBEDDING_CANDIDATE_OUTPUT: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data/openclaw-tenants/model-catalog/embedding-candidate.json
+      OPENCLAW_MODEL_READY_RELAY_URL: http://llama-cpp-model-ready:8092/v1/local-models
+      OPENCLAW_PROVIDER_CATALOG_URL: http://agentgateway-provider-catalog:8089/v1/agentgateway/model-catalog
+      OPENCLAW_MODEL_READY_PROFILE: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data/models/instances.json
+      OPENCLAW_MODEL_READY_OUTPUT: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data/openclaw-tenants/model-catalog/ready.json
+      OPENCLAW_MODEL_READY_KEY: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data/models/model-ready-relay.key
+      OPENCLAW_CHAT_CANDIDATE_URL: http://llama-cpp-model-ready:8092/v1/chat-candidate
+      OPENCLAW_CHAT_CANDIDATE_OUTPUT: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data/openclaw-tenants/model-catalog/chat-candidate.json
+      RECONCILE_MODEL_READY_KEY_FILE: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data/models/model-ready-relay.key
+      TZ: ${IM_TZ:-UTC}
+      DOCKER_CONFIG: /tmp/.docker
+    secrets:
+      - source: openclaw-tenant-config
+        target: openclaw-tenant-config
+        uid: "0"
+        gid: "0"
+        mode: 0400
+      - source: openclaw-tenant-authentik-token
+        target: openclaw-authentik-token
+        uid: "0"
+        gid: "0"
+        mode: 0400
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+      - type: bind
+        source: ${AI_STAND_DIR:?AI_STAND_DIR is required}
+        target: ${AI_STAND_DIR:?AI_STAND_DIR is required}
+        read_only: true
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/openclaw-data
+        target: ${STORAGE_ROOT:?STORAGE_ROOT is required}/openclaw-data
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data
+        target: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/_backups/openclaw-embedding
+        target: ${STORAGE_ROOT:?STORAGE_ROOT is required}/_backups/openclaw-embedding
+      - type: bind
+        source: /run/lock
+        target: /run/lock
+      - type: tmpfs
+        target: /tmp
+        tmpfs: {size: 67108864, mode: 0o700}
+    networks:
+      ai-core:
+        aliases: [openclaw-reconcile]
+      ai-openclaw-route-config:
+        aliases: [openclaw-route-map]
+      ai-openclaw-model-access: {}
+    stop_grace_period: 30s
+    healthcheck:
+      test: [CMD, /usr/bin/python3, "${AI_STAND_DIR:?AI_STAND_DIR is required}/reconciles/_shared/runtime.py", healthcheck]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 1m
+    deploy:
+      mode: replicated
+      replicas: 1
+      labels:
+        ai-stand.reconcile: openclaw-reconcile
+      placement:
+        constraints: [node.labels.ai-stand.openclaw == true]
+      restart_policy: {condition: any, delay: 10s}
+      update_config: {parallelism: 1, delay: 10s, failure_action: rollback, monitor: 1m, order: stop-first}
+      rollback_config: {parallelism: 1, delay: 10s, monitor: 1m, order: stop-first}
+
+secrets:
+  openclaw-tenant-config:
+    external: true
+    name: ${OPENCLAW_TENANT_CONFIG_SECRET_NAME:?OPENCLAW_TENANT_CONFIG_SECRET_NAME is required}
+  openclaw-tenant-authentik-token:
+    external: true
+    name: ${OPENCLAW_TENANT_AUTHENTIK_SECRET_NAME:?OPENCLAW_TENANT_AUTHENTIK_SECRET_NAME is required}
+
+networks:
+  ai-core:
+    external: true
+    name: ${AI_STAND_NETWORK_CORE:?AI_STAND_NETWORK_CORE is required}
+  ai-openclaw-route-config:
+    external: true
+    name: ${AI_STAND_NETWORK_OPENCLAW_ROUTE:?AI_STAND_NETWORK_OPENCLAW_ROUTE is required}
+  ai-openclaw-model-access:
+    external: true
+    name: ${AI_STAND_NETWORK_OPENCLAW_ACCESS:?AI_STAND_NETWORK_OPENCLAW_ACCESS is required}

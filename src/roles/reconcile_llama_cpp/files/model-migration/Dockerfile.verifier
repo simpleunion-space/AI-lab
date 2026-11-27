@@ -1,0 +1,16 @@
+# Build only as a separately pinned deployment candidate, never from tenant npm.
+ARG OPENCLAW_BASE
+FROM ${OPENCLAW_BASE}
+USER 0:0
+WORKDIR /opt/ai-stand-verifier/projects/pinned
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund \
+    && test -f /usr/local/lib/node_modules/openclaw/package.json \
+    && ln -s /usr/local/lib/node_modules/openclaw node_modules/openclaw \
+    && chown -R root:root /opt/ai-stand-verifier \
+    && chmod -R u=rwX,go=rX /opt/ai-stand-verifier
+COPY lancedb-verify.mjs /opt/ai-stand-verifier/lancedb-verify.mjs
+RUN chown root:root /opt/ai-stand-verifier/lancedb-verify.mjs \
+    && chmod 0444 /opt/ai-stand-verifier/lancedb-verify.mjs
+USER 10000:20000
+ENTRYPOINT ["node", "/opt/ai-stand-verifier/lancedb-verify.mjs"]

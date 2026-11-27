@@ -1,0 +1,71 @@
+ai_stand_components:
+  components:
+  - authentik
+  - nginx
+  - certbot
+  - agentgateway
+  - llama-cpp
+  - openwebui
+  - openclaw
+  - coder
+  - gitea
+  - portainer
+  - jira-mcp
+  - confluence-mcp
+  - imap-mcp
+  - webdav-mcp
+  - exchange-mcp
+  reconciles:
+  - nginx-reconcile
+  - certbot-reconcile
+  - agentgateway-reconcile
+  - llama-cpp-reconcile
+  - openwebui-reconcile
+  - openclaw-reconcile
+  - coder-reconcile
+  - gitea-reconcile
+  - jira-mcp-reconcile
+  - confluence-mcp-reconcile
+  - imap-mcp-reconcile
+  - webdav-mcp-reconcile
+  - exchange-mcp-reconcile
+  - portainer-reconcile
+  componentStacks:
+    nginx: ai-stand-ingress
+  componentServiceStacks:
+    agentgateway:
+      openclaw-model-access-authorizer: ai-stand-openclaw-control
+  resourceLimits:
+    openclawGatewayMemoryMiB: 8192
+    reconcileMemoryMiB: 1024
+ai_stand_compose_settings:
+  GITEA_SSH_PORT: '2222'
+  CODER_OAUTH2_PROVIDER_ENABLE: 'true'
+  CODER_EXPERIMENTS: mcp-server-http
+  AUTHENTIK_TRUSTED_PROXY_CIDRS: 10.0.9.0/24,172.18.0.0/16,127.0.0.1/32,::1/128
+  CODER_URL: http://coder:7080
+  GITEA_URL: http://gitea:3000
+  AI_STAND_USERS_GROUP: ai-users
+  OPENCLAW_AUTHENTIK_TRUSTED_PROXY_ENABLED: '1'
+  OPENCLAW_TRUSTED_PROXIES: 127.0.0.1,::1,172.18.0.1
+  OPENCLAW_TENANT_CONFIG_REVISION: 2026-11-27-upgrade2
+  OPENCLAW_TENANT_CONFIG_LEGACY_REVISION: 2026-11-08-1
+  OPENCLAW_TENANT_CONFIG_SECRET_NAME: ai-stand-openclaw-tenant-config-2026-11-27-upgrade2
+  OPENCLAW_RUNTIME_PIN_SOURCE_REVISION: 2026-11-27-upgrade1
+  OPENCLAW_RUNTIME_PIN_SOURCE_SECRET: ai-stand-openclaw-tenant-config-2026-11-27-upgrade1
+  OPENCLAW_TENANT_AUTHENTIK_SECRET_NAME: ai-stand-openclaw-reconsiler-authentik-token-v1
+  CODER_RECONCILE_AUTHENTIK_SECRET_NAME: ai-stand-coder-reconsiler-authentik-token-v1
+  GITEA_RECONCILE_AUTHENTIK_SECRET_NAME: ai-stand-gitea-reconsiler-authentik-token-v1
+  PORTAINER_RECONCILE_AUTHENTIK_SECRET_NAME: ai-stand-portainer-reconsiler-authentik-token-v1
+  CERTBOT_EMAIL: pskurkin@yandex.ru
+  CERTBOT_CREDENTIALS_FILE: /mnt/storage/_secrets/certbot-dns-selectel
+  CERTBOT_AUTH_HOOK: python3 /hooks/selectel-dns-hook.py auth
+  CERTBOT_CLEANUP_HOOK: python3 /hooks/selectel-dns-hook.py cleanup
+  CERTBOT_PEER_URL: http://cert-receiver:8443
+  CERTBOT_GROUP_ID: '20000'
+  CERTBOT_DATA: /mnt/storage/certbot-data
+  CERTBOT_SERVED_FINGERPRINT_FILE: /mnt/storage/ai-stand-data/nginx-swarm/served-fingerprint
+  NGINX_STATE_DIR: /mnt/storage/ai-stand-data/nginx-swarm
+  OPENCLAW_TENANT_ROUTE_DIR: /mnt/storage/ai-stand-data/openclaw-tenants/routes
+  NGINX_HTTP_PUBLISHED_PORT: '80'
+  NGINX_HTTPS_PUBLISHED_PORT: '443'

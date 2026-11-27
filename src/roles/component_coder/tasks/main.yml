@@ -1,0 +1,14 @@
+---
+- name: Verify a readable backup before coder publication
+  ansible.builtin.include_role:
+    name: backup
+  vars:
+    ai_stand_backup_component: coder
+
+- name: Publish coder
+  ansible.builtin.include_role:
+    name: swarm
+    tasks_from: publish
+  vars:
+    ai_stand_publication_scope: component
+    ai_stand_publication_name: coder

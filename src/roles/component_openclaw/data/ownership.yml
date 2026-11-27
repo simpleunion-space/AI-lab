@@ -1,0 +1,106 @@
+openclaw:
+  description: Legacy and tenant Gateways, sandboxes, controller state and tenant credentials
+  services:
+  - name: ai-stand_openclaw-gateway
+    namespace: ai-stand
+    stopOrder: 20
+    nodeSlot: AI02
+  - name: ai-stand_docker-socket-proxy-openclaw
+    namespace: ai-stand
+    stopOrder: 30
+    nodeSlot: AI02
+  - name: ai-stand-openclaw-control_openclaw-tenant-controller
+    namespace: ai-stand-openclaw-control
+    stopOrder: 10
+    nodeSlot: AI02
+  serviceSelectors:
+  - namespace: ai-stand-openclaw
+    label: ai-stand.openclaw-tenant
+    valueRegex: ^[0-9a-f]{24}$
+    nameRegex: ^ai-stand-openclaw_gateway-[0-9a-f]{24}$
+    stopOrder: 20
+    nodeSlot: AI02
+  - namespace: ai-stand-openclaw
+    label: ai-stand.openclaw-sandbox
+    valueRegex: ^[0-9a-f]{24}$
+    nameRegex: ^ai-stand-openclaw_sandbox-[0-9a-f]{24}$
+    stopOrder: 30
+    nodeSlot: AI02
+  paths:
+  - uid: 10000
+    gid: 20000
+    path: openclaw-data
+    mode: '0750'
+    marker:
+      mode: '0640'
+      gid: 20000
+      uid: 10000
+      content: '10000:20000
+
+        '
+      path: openclaw-data/gateway/.ai-stand-owner
+    nodeSlot: AI02
+    create:
+    - gateway
+    - sandboxes
+    - sandboxes/main
+    - sandboxes/codex
+    - sandboxes/claude
+  - mode: '0700'
+    nodeSlot: AI02
+    gid: 0
+    uid: 0
+    path: ai-stand-data/openclaw-tenants
+    create:
+    - routes
+  - nodeSlot: AI02
+    path: ai-stand-data/openclaw-tenants/routes
+    mode: '0755'
+    uid: 0
+    gid: 0
+    marker:
+      path: ai-stand-data/openclaw-tenants/routes/tenant-routes.map
+      content: "# ai-stand-route-lease-until: 0\nmap $authentik_uid $openclaw_tenant_gateway {\n    default \"127.0.0.1:18081\"\
+        ;\n}\n\nmap $authentik_uid $openclaw_tenant_status {\n    default 403;\n}"
+      uid: 0
+      gid: 0
+      mode: '0644'
+  secretFilesToReset:
+  - agentgateway-openclaw-token
+  - openclaw-gateway-token
+  - openclaw-tenant-authentik-api-token
+  - openclaw-telegram-bot-token
+  - openclaw-tenants-authentik-token
+  preserveSecretFiles: []
+  dockerSecretsToRemove:
+  - ai-stand-openclaw-gateway-token
+  - ai-stand-agentgateway-openclaw-token
+  - ai-stand-openclaw-tenant-authentik-token
+  - ai-stand-openclaw-tenant-config
+  dockerSecretSelectors:
+  - labels:
+      ai-stand.openclaw-managed: 'true'
+    nameRegex: ^ai-[a-z0-9-]{1,52}-[0-9a-f]{24}-[0-9a-f]{16}$
+    nodeSlot: AI02
+  - labels:
+      ai-stand.openclaw-secret-type: tenant-config
+    nameRegex: ^ai-stand-openclaw-tenant-config-[0-9-]+$
+    nodeSlot: AI02
+  - nameRegex: ^ai-stand-llm-routerai-[0-9a-f]{24}$
+  networkSelectors:
+  - labels:
+      ai-stand.openclaw-tenant: 'true'
+      ai-stand.openclaw-tenant-id: ^[0-9a-f]{24}$
+      ai-stand.openclaw-network-purpose: ^(ingress|model|sandbox|egress)$
+    nameRegex: ^ai-o[imse]-[0-9a-f]{24}$
+    nodeSlot: AI02
+  quiesceServices: []
+  dependencies:
+  - authentik
+  - agentgateway
+  - ssh-key-delivery
+  - gitea
+  reprepareStages:
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=component NAME=openclaw
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=reconcile NAME=openclaw
+  - make tests INSTALLATION=@installation@ SCOPE=component NAME=openclaw

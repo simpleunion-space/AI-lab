@@ -1,0 +1,45 @@
+services:
+  nginx-reconcile:
+    image: ${NGINX_RECONCILE_IMAGE:?NGINX_RECONCILE_IMAGE is required}
+    entrypoint: ["/usr/bin/python3"]
+    command: ["${AI_STAND_DIR:?AI_STAND_DIR is required}/reconciles/nginx/reconcile.py"]
+    user: "0:0"
+    read_only: true
+    environment:
+      DOCKER_CLI: docker
+      NGINX_INGRESS_SERVICE: ${NGINX_INGRESS_SERVICE:?NGINX_INGRESS_SERVICE is required}
+      NGINX_EXPECTED_NODES: ${NGINX_EXPECTED_NODES:?inventory must declare Nginx nodes}
+      NGINX_RECONCILE_OWNER_LABEL: ${NGINX_RECONCILE_OWNER_LABEL:?inventory must declare Nginx owner label}
+      NGINX_RECONCILE_INTERVAL: "300"
+      OPENCLAW_TENANT_ROOT: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data/openclaw-tenants
+      TZ: ${IM_TZ:-UTC}
+      DOCKER_CONFIG: /tmp/.docker
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+      - type: bind
+        source: ${AI_STAND_DIR:?AI_STAND_DIR is required}
+        target: ${AI_STAND_DIR:?AI_STAND_DIR is required}
+        read_only: true
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data/openclaw-tenants
+        target: ${STORAGE_ROOT:?STORAGE_ROOT is required}/ai-stand-data/openclaw-tenants
+      - type: tmpfs
+        target: /tmp
+        tmpfs: {size: 67108864, mode: 0o700}
+    healthcheck:
+      test: [CMD, /usr/bin/python3, "${AI_STAND_DIR:?AI_STAND_DIR is required}/reconciles/_shared/runtime.py", healthcheck]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      mode: global
+      labels:
+        ai-stand.reconcile: nginx-reconcile
+      placement:
+        constraints: [node.role == manager]
+      restart_policy: {condition: any, delay: 10s}
+      update_config: {parallelism: 1, delay: 10s, failure_action: rollback, monitor: 1m, order: stop-first}
+      rollback_config: {parallelism: 1, delay: 10s, monitor: 1m, order: stop-first}

@@ -1,0 +1,8 @@
+{
+  "name": "ai-stand-embedding-verifier",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "@openclaw/memory-lancedb": "2026.11.10"
+  }
+}

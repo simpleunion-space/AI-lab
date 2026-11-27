@@ -1,0 +1,154 @@
+# Component definition; service names and specifications retain the existing ai-stand stack contract.
+x-openwebui-environment: &openwebui-environment
+  # OAUTH_CLIENT_SECRET is generated per-installation and pushed after
+  # deploy by apply_installation_service_env() as a plain env var - Open
+  # WebUI has no file:// / _FILE indirection for it yet (upstream issue
+  # open, unmerged as of v0.11.3). WEBUI_SECRET_KEY instead comes from a
+  # mounted Docker secret (WEBUI_SECRET_KEY_FILE, supported since v0.11.3
+  # via open-webui/open-webui#14766) - see the openwebui service's
+  # `secrets:` block below. Open WebUI's own start.sh is get-or-create for
+  # this path (generates and WRITES the file itself if missing) - that
+  # write would fail against a real (read-only) Swarm secret mount, so
+  # this only works because the Authentik maintenance command
+  # guarantees the secret already has real content before `stack deploy`
+  # ever runs (see cmd_deploy()) - don't reorder those two calls.
+  WEBUI_SECRET_KEY_FILE: /run/secrets/ai-stand-openwebui-secret-key
+  ENABLE_EVALUATION_ARENA_MODELS: "False"
+  ENABLE_FOLLOW_UP_GENERATION: "False"
+  # Forward user identity when Open WebUI has a user context; Agentgateway
+  # trusts the email only for requests authenticated with the openwebui key.
+  # Preserve the plain identity headers that Agentgateway expects. Setting
+  # FORWARD_USER_INFO_HEADER_JWT_SECRET replaces them with a signed token.
+  ENABLE_FORWARD_USER_INFO_HEADERS: "True"
+  ENABLE_LOGIN_FORM: "False"
+  # ENABLE_LOGIN_FORM only hides the form; these two close the password
+  # sign-in and self-signup endpoints themselves, leaving Authentik OIDC
+  # (ENABLE_OAUTH_SIGNUP) as the only way in.
+  ENABLE_PASSWORD_AUTH: "False"
+  ENABLE_SIGNUP: "False"
+  ENABLE_OLLAMA_API: "False"
+  ENABLE_OPENAI_API: "True"
+  ENABLE_OAUTH_PERSISTENT_CONFIG: "False"
+  ENABLE_OAUTH_ROLE_MANAGEMENT: "True"
+  ENABLE_OAUTH_SIGNUP: "True"
+  ENABLE_PERSISTENT_CONFIG: "False"
+  ENABLE_RETRIEVAL_QUERY_GENERATION: "False"
+  ENABLE_SEARCH_QUERY_GENERATION: "False"
+  ENABLE_TAGS_GENERATION: "False"
+  ENABLE_TITLE_GENERATION: "False"
+  # The service-level Authentik attribute ai_stand_openwebui.default_model
+  # is mapped by openwebui-reconcile to the attested active model ID and set
+  # as the default for new chats. Keep this empty in the component template:
+  # model selection is applied only after the runtime has passed readiness.
+  DEFAULT_MODELS: ""
+  OAUTH_ADMIN_ROLES: ai-admins
+  OAUTH_ALLOWED_ROLES: ai-users,ai-admins
+  OAUTH_AUTO_REDIRECT: "True"
+  OAUTH_CLIENT_ID: openwebui
+  OAUTH_MERGE_ACCOUNTS_BY_EMAIL: "True"
+  OAUTH_UPDATE_EMAIL_ON_LOGIN: "True"
+  OAUTH_PROVIDER_NAME: Authentik
+  OAUTH_ROLES_CLAIM: groups
+  OAUTH_SCOPES: openid email profile groups
+  # Both chat and retrieval go through Agentgateway. Deployment injects the
+  # protected per-installation credential and retains it during upgrades.
+  OPENAI_API_BASE_URLS: http://agentgateway:4000/v1
+  # openwebui-reconcile fills chat model_ids from active chat models and the
+  # protected provider catalog. Embeddings stay available to RAG only.
+  OPENAI_API_CONFIGS: "{}"
+  OPENAI_API_KEYS: ""
+  OPENID_PROVIDER_URL: "https://${AUTHENTIK_HOST:?AUTHENTIK_HOST is required}/application/o/openwebui/.well-known/openid-configuration"
+  OPENID_REDIRECT_URI: "https://${OPENWEBUI_HOST:?OPENWEBUI_HOST is required}/oauth/oidc/callback"
+  RAG_EMBEDDING_ENGINE: openai
+  RAG_EMBEDDING_MODEL: local/qwen/qwen3-embedding-8b
+  RAG_EMBEDDING_MODEL_AUTO_UPDATE: "False"
+  # Retrieval must use the same authenticated model boundary as chat. Direct
+  # llama.cpp access would bypass Agentgateway policy and observability.
+  RAG_OPENAI_API_BASE_URL: http://agentgateway:4000/v1
+  RAG_OPENAI_API_KEY: ""
+  SCARF_NO_ANALYTICS: "True"
+  # ENABLE_PERSISTENT_CONFIG is False, so Open WebUI reads tool servers only
+  # from this variable. The publisher passes through the existing managed
+  # connections during stack deploy, then reconciles them after the Agentgateway
+  # MCP route is verified. A failed DCR must not erase the last working config.
+  TOOL_SERVER_CONNECTIONS: "${OPENWEBUI_TOOL_SERVER_CONNECTIONS:-[]}"
+  TZ: "${IM_TZ:?IM_TZ is required}"
+  WEBUI_AUTH: "True"
+  WEBUI_URL: "https://${OPENWEBUI_HOST:?OPENWEBUI_HOST is required}"
+
+services:
+  openwebui:
+    image: ${OPENWEBUI_IMAGE:?OPENWEBUI_IMAGE is required}
+    environment: *openwebui-environment
+    secrets:
+      - source: ai-stand-openwebui-secret-key
+        target: ai-stand-openwebui-secret-key
+        mode: 0444
+    volumes:
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/openwebui-data/server
+        target: /app/backend/data
+    ports:
+      - target: 8080
+        published: 18080
+        protocol: tcp
+        mode: host
+    networks:
+      ai-core:
+        aliases:
+          - openwebui
+      ai-ingress: {}
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - python -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8080/", timeout=5).read(1)' 2>/dev/null || python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8080/", timeout=5).read(1)'
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 5m
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.ai-stand.openwebui == true
+      restart_policy:
+        condition: any
+        delay: 10s
+      # continue, not rollback - same reasoning as llamacpp/openclaw-gateway's
+      # x-ai-update-no-rollback above: model-apply updates this service's
+      # model-selection env out-of-band too, and a rollback here would silently
+      # revert Open WebUI back to referencing the small model.
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: continue
+        monitor: 30m
+        order: stop-first
+      rollback_config:
+        parallelism: 1
+        delay: 10s
+        monitor: 30m
+        order: stop-first
+
+
+networks:
+  ai-ingress:
+    driver: overlay
+    attachable: false
+    internal: true
+    driver_opts:
+      encrypted: "true"
+  # Authentik trusts forwarded headers only from this dedicated overlay.
+  # Nginx uses the network-scoped `authentik-proxy` alias so requests cannot
+  # accidentally reach Authentik through the broader application ingress.
+  ai-core:
+    driver: overlay
+    attachable: true
+    driver_opts:
+      encrypted: "true"
+
+secrets:
+  ai-stand-openwebui-secret-key:
+    external: true

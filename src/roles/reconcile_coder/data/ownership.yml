@@ -1,0 +1,15 @@
+coder-reconcile:
+  description: Dedicated ai-stand reconcile service
+  services:
+  - name: ai-stand_coder-reconcile
+    namespace: ai-stand
+    stopOrder: 1
+    nodeSlot: AI02
+  paths: []
+  secretFilesToReset:
+  - coder-reconsiler-authentik-token
+  dockerSecretsToRemove:
+  - ai-stand-coder-reconsiler-authentik-token-v1
+  dependencies: []
+  reprepareStages: []
+  reprepareNotes: []

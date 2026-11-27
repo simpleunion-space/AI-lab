@@ -1,0 +1,13 @@
+nginx-reconcile:
+  description: Dedicated ai-stand reconcile service
+  services:
+  - name: ai-stand_nginx-reconcile
+    namespace: ai-stand
+    stopOrder: 1
+    nodeSlot: AI01
+  paths: []
+  secretFilesToReset: []
+  dockerSecretsToRemove: []
+  dependencies: []
+  reprepareStages: []
+  reprepareNotes: []

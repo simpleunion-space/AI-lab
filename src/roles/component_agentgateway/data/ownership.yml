@@ -1,0 +1,44 @@
+agentgateway:
+  description: Agentgateway configuration, analytics database and service credentials
+  services:
+  - name: ai-stand_agentgateway
+    namespace: ai-stand
+    stopOrder: 10
+    nodeSlot: AI01
+  - name: ai-stand_agentgateway-postgres
+    namespace: ai-stand
+    stopOrder: 20
+    nodeSlot: AI01
+  - name: ai-stand-openclaw-control_openclaw-model-access-authorizer
+    namespace: ai-stand-openclaw-control
+    stopOrder: 15
+    nodeSlot: AI02
+  paths:
+  - uid: 10000
+    gid: 20000
+    path: agentgateway-data
+    mode: '0750'
+    nodeSlot: AI01
+    create:
+    - postgres
+    - server
+  secretFilesToReset:
+  - authentik-agentgateway-client-secret
+  - agentgateway-coder-token
+  - agentgateway-oidc-cookie-secret
+  - agentgateway-openwebui-token
+  - agentgateway-postgres-password
+  preserveSecretFiles:
+  - authentik-agentgateway-client-secret
+  dockerSecretsToRemove:
+  - ai-stand-agentgateway-postgres-password
+  dockerSecretSelectors:
+  - nameRegex: ^ai-stand-(?:llm-[a-z][a-z0-9-]{0,23}|openrouter-key)-[0-9a-f]{24}$
+  - nameRegex: ^ai-stand-mcp-[a-z0-9-]{3,100}$
+  dependencies:
+  - authentik
+  - llamacpp
+  reprepareStages:
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=component NAME=agentgateway
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=reconcile NAME=agentgateway
+  - make tests INSTALLATION=@installation@ SCOPE=component NAME=agentgateway

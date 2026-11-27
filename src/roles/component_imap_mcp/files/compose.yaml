@@ -1,0 +1,56 @@
+# Static MCP service definition. Credential secrets and OAuth state mounts are supplied by the reconciler as an additional, per-component overlay.
+services:
+  imap-readonly-mcp:
+    image: ${IMAP_READONLY_MCP_IMAGE:?IMAP_READONLY_MCP_IMAGE is required}
+    user: "${IM_UID:?IM_UID is required}:${IM_GID:?IM_GID is required}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+      MCP_INSTANCE_MODE: "multi"
+      MCP_OIDC_AUTHORITY: "${MCP_OIDC_AUTHORITY:?MCP_OIDC_AUTHORITY is required}"
+      MCP_OIDC_AUDIENCE: "${MCP_OIDC_AUDIENCE:?MCP_OIDC_AUDIENCE is required}"
+      MCP_OIDC_JWKS_FILE: /run/secrets/${MCP_OIDC_JWKS_SECRET:?MCP_OIDC_JWKS_SECRET is required}
+      MCP_ACCOUNT_REGISTRY_KIND: "imap"
+      MCP_ACCOUNT_REGISTRY_FILE: /run/secrets/${IMAP_MCP_REGISTRY_SECRET:?IMAP_MCP_REGISTRY_SECRET is required}
+      MCP_INTERNAL_TOKEN_FILE: /run/secrets/${IMAP_MCP_INTERNAL_TOKEN_SECRET:?IMAP_MCP_INTERNAL_TOKEN_SECRET is required}
+    secrets:
+      - source: imap-mcp-internal-token
+        target: ${IMAP_MCP_INTERNAL_TOKEN_SECRET:?IMAP_MCP_INTERNAL_TOKEN_SECRET is required}
+        mode: 0444
+      - source: imap-mcp-registry
+        target: ${IMAP_MCP_REGISTRY_SECRET:?IMAP_MCP_REGISTRY_SECRET is required}
+        mode: 0444
+      - source: mcp-oidc-jwks
+        target: ${MCP_OIDC_JWKS_SECRET:?MCP_OIDC_JWKS_SECRET is required}
+        mode: 0444
+    networks:
+      ai-mcp-backend:
+        aliases: [imap-readonly-mcp]
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.ai-stand.agentgateway == true
+      restart_policy:
+        condition: any
+        delay: 10s
+      update_config:
+        parallelism: 1
+        order: stop-first
+networks:
+  ai-mcp-backend:
+    external: true
+    name: ${AI_STAND_NETWORK_MCP_BACKEND:?AI_STAND_NETWORK_MCP_BACKEND is required}
+secrets:
+  mcp-oidc-jwks:
+    external: true
+    name: ${MCP_OIDC_JWKS_SECRET:?MCP_OIDC_JWKS_SECRET is required}
+  imap-mcp-registry:
+    external: true
+    name: ${IMAP_MCP_REGISTRY_SECRET:?IMAP_MCP_REGISTRY_SECRET is required}
+  imap-mcp-internal-token:
+    external: true
+    name: ${IMAP_MCP_INTERNAL_TOKEN_SECRET:?IMAP_MCP_INTERNAL_TOKEN_SECRET is required}

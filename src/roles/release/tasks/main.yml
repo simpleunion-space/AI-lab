@@ -1,0 +1,30 @@
+---
+- name: Allocate a private transfer directory
+  ansible.builtin.tempfile:
+    state: directory
+    path: "{{ ai_stand_profile.deployment.tempRoot }}"
+    prefix: release-
+  register: ai_stand_transfer
+
+- name: Transfer and verify the immutable release
+  block:
+    - name: Transfer the verified archive
+      ansible.builtin.copy:
+        src: "{{ ai_stand_package.path }}/release.tar.gz"
+        dest: "{{ ai_stand_transfer.path }}/release.tar.gz"
+        mode: "0600"
+
+    - name: Install the archive without replacing an existing release
+      ansible.builtin.script:
+        cmd: >-
+          {{ (role_path ~ '/files/install_release.py') | quote }}
+          {{ (ai_stand_transfer.path ~ '/release.tar.gz') | quote }}
+          {{ ai_stand_runtime | dirname | quote }}
+        executable: python3 -B
+      register: ai_stand_release_install
+      changed_when: "'AI_STAND_INSTALLED' in ai_stand_release_install.stdout"
+  always:
+    - name: Remove the private transfer directory
+      ansible.builtin.file:
+        path: "{{ ai_stand_transfer.path }}"
+        state: absent

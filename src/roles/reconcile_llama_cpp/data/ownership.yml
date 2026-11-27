@@ -1,0 +1,60 @@
+model-catalog:
+  description: Installation model-selection and migration receipts
+  services: []
+  paths:
+  - nodeSlot: AI01
+    path: ai-stand-data/model-migration/kurkin-family__labs__m01
+    mode: '0700'
+    uid: 0
+    gid: 0
+  - nodeSlot: AI02
+    path: ai-stand-data/model-migration/kurkin-family__labs__m01
+    mode: '0700'
+    uid: 0
+    gid: 0
+  - nodeSlot: AI01
+    path: ai-stand-data/models
+    mode: '0700'
+    uid: 0
+    gid: 0
+  - nodeSlot: AI02
+    path: ai-stand-data/models
+    mode: '0700'
+    uid: 0
+    gid: 0
+  - nodeSlot: AI01
+    path: ai-stand-data/model-seed
+    mode: '0700'
+    uid: 0
+    gid: 0
+  dependencies:
+  - llamacpp
+  reprepareStages:
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=operation NAME=llama-cpp-seed
+  - На владельце моделей @model_owner@ из @runtime@ выполнить seed_manager_evidence.py с --plan, затем с --write
+    и подтверждённым --plan-hash. Передать идентификатор установки @installation@, исходный live receipt, @storage@,
+    проверенный image ID и защищённый каталог доказательств.
+  - На том же узле применить bootstrap.py из model-catalog после успешного --plan. Использовать тот же live receipt,
+    свежие доказательства всех назначенных экземпляров, проверенный image ID и существующий защищённый каталог состояния
+    моделей.
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@
+  - make tests INSTALLATION=@installation@ SCOPE=component NAME=llama-cpp
+  reprepareNotes:
+  - Model catalog state may only be re-created from the exact live receipt and fresh evidence; if evidence cannot
+    be collected, stop and restore from the protected backup.
+  - No model memory budget is configured; model startup is gated by exact model/artifact/image identity, target
+    node, GPU mapping and runtime readiness.
+llama-cpp-reconcile:
+  description: Dedicated ai-stand reconcile service
+  services:
+  - name: ai-stand_llama-cpp-reconcile
+    namespace: ai-stand
+    stopOrder: 1
+    nodeSlot: AI01
+  paths: []
+  secretFilesToReset:
+  - llama-cpp-reconsiler-authentik-token
+  dockerSecretsToRemove: []
+  dependencies: []
+  reprepareStages: []
+  reprepareNotes: []

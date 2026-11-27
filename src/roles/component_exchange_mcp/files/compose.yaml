@@ -1,0 +1,61 @@
+# Static MCP service definition. Credential secrets and OAuth state mounts are supplied by the reconciler as an additional, per-component overlay.
+services:
+  exchange-readonly-mcp:
+    image: ${EXCHANGE_READONLY_MCP_IMAGE:?EXCHANGE_READONLY_MCP_IMAGE is required}
+    user: "${IM_UID:?IM_UID is required}:${IM_GID:?IM_GID is required}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+      MCP_INSTANCE_MODE: "multi"
+      MCP_OIDC_AUTHORITY: "${MCP_OIDC_AUTHORITY:?MCP_OIDC_AUTHORITY is required}"
+      MCP_OIDC_AUDIENCE: "${MCP_OIDC_AUDIENCE:?MCP_OIDC_AUDIENCE is required}"
+      MCP_OIDC_JWKS_FILE: /run/secrets/${MCP_OIDC_JWKS_SECRET:?MCP_OIDC_JWKS_SECRET is required}
+      MCP_ACCOUNT_REGISTRY_KIND: "exchange"
+      MCP_ACCOUNT_REGISTRY_FILE: /run/secrets/${EXCHANGE_MCP_REGISTRY_SECRET:?EXCHANGE_MCP_REGISTRY_SECRET is required}
+      MCP_INTERNAL_TOKEN_FILE: /run/secrets/${EXCHANGE_MCP_INTERNAL_TOKEN_SECRET:?EXCHANGE_MCP_INTERNAL_TOKEN_SECRET is required}
+      EXCHANGE_REQUEST_TIMEOUT_SECONDS: "45"
+      EXCHANGE_MAX_MCP_REQUEST_BYTES: "1048576"
+      EXCHANGE_MAX_RESPONSE_BYTES: "2097152"
+      EXCHANGE_MAX_RESULTS: "50"
+      EXCHANGE_MAX_AVAILABILITY_DAYS: "31"
+    secrets:
+      - source: exchange-mcp-internal-token
+        target: ${EXCHANGE_MCP_INTERNAL_TOKEN_SECRET:?EXCHANGE_MCP_INTERNAL_TOKEN_SECRET is required}
+        mode: 0444
+      - source: exchange-mcp-registry
+        target: ${EXCHANGE_MCP_REGISTRY_SECRET:?EXCHANGE_MCP_REGISTRY_SECRET is required}
+        mode: 0444
+      - source: mcp-oidc-jwks
+        target: ${MCP_OIDC_JWKS_SECRET:?MCP_OIDC_JWKS_SECRET is required}
+        mode: 0444
+    networks:
+      ai-mcp-backend:
+        aliases: [exchange-readonly-mcp]
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.ai-stand.agentgateway == true
+      restart_policy:
+        condition: any
+        delay: 10s
+      update_config:
+        parallelism: 1
+        order: stop-first
+networks:
+  ai-mcp-backend:
+    external: true
+    name: ${AI_STAND_NETWORK_MCP_BACKEND:?AI_STAND_NETWORK_MCP_BACKEND is required}
+secrets:
+  mcp-oidc-jwks:
+    external: true
+    name: ${MCP_OIDC_JWKS_SECRET:?MCP_OIDC_JWKS_SECRET is required}
+  exchange-mcp-registry:
+    external: true
+    name: ${EXCHANGE_MCP_REGISTRY_SECRET:?EXCHANGE_MCP_REGISTRY_SECRET is required}
+  exchange-mcp-internal-token:
+    external: true
+    name: ${EXCHANGE_MCP_INTERNAL_TOKEN_SECRET:?EXCHANGE_MCP_INTERNAL_TOKEN_SECRET is required}

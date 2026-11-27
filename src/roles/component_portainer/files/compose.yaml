@@ -1,0 +1,117 @@
+# Component definition; service names and specifications retain the existing ai-stand stack contract.
+services:
+  portainer-agent:
+    image: ${PORTAINER_AGENT_IMAGE:?PORTAINER_AGENT_IMAGE is required}
+    environment:
+      AGENT_CLUSTER_ADDR: tasks.portainer-agent
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+      - type: bind
+        source: /var/lib/docker/volumes
+        target: /var/lib/docker/volumes
+    networks:
+      ai-portainer-agent:
+        aliases:
+          - portainer-agent
+    deploy:
+      mode: global
+      placement:
+        constraints:
+          - node.platform.os == linux
+      restart_policy:
+        condition: any
+        delay: 5s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: stop-first
+
+  portainer:
+    image: ${PORTAINER_IMAGE:?PORTAINER_IMAGE is required}
+    user: "10000:20000"
+    command:
+      # No `-H tcp://tasks.portainer-agent:9001` / --tlsskipverify here:
+      # portainer-reconcile registers and verifies this exact address as
+      # the "ai-stand-swarm" environment over the API (POST /api/endpoints),
+      # with its own TLS settings. Passing -H on
+      # the server's own command line ALSO auto-registers it as a second,
+      # separate environment named "primary" on a fresh database -
+      # confirmed live 2026-09-10 after reinstalling Portainer from
+      # scratch: both entries pointed at the identical agent address, and
+      # "primary" (Id 1) existed before ensure_portainer_endpoint() ever
+      # ran (which created "ai-stand-swarm" as Id 3). This had never
+      # surfaced before since Portainer's database had never actually
+      # been empty until that reinstall.
+      # component setup bootstraps the admin account
+      # directly over the API (POST /api/users/admin/init), not through
+      # the interactive setup screen the setup-token guards - confirmed
+      # live 2026-09-09 against 2.45.0, a fresh instance's first
+      # /api/users/admin/init call fails with HTTP 403 ("Invalid or
+      # missing setup token") without this flag.
+      - --no-setup-token
+    environment:
+      TZ: "${IM_TZ:?IM_TZ is required}"
+    volumes:
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/portainer-data/server
+        target: /data
+    ports:
+      - target: 9443
+        published: 9443
+        protocol: tcp
+        mode: host
+    networks:
+      ai-portainer-agent:
+        aliases:
+          - portainer
+      ai-ingress: {}
+    cap_drop:
+      - ALL
+    stop_grace_period: 30s
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+          - node.labels.ai-stand.portainer == true
+      restart_policy:
+        condition: any
+        delay: 10s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+        monitor: 1m
+        order: stop-first
+      rollback_config:
+        parallelism: 1
+        delay: 10s
+        monitor: 1m
+        order: stop-first
+
+  # Unified OIDC/model gateway. Its generic config fronts the separate chat and
+  # embedding llama.cpp servers directly;
+  # an explicitly enabled installation additionally renders identity-scoped
+  # read-only MCP routes here.
+
+networks:
+  ai-ingress:
+    driver: overlay
+    attachable: false
+    internal: true
+    driver_opts:
+      encrypted: "true"
+  # Authentik trusts forwarded headers only from this dedicated overlay.
+  # Nginx uses the network-scoped `authentik-proxy` alias so requests cannot
+  # accidentally reach Authentik through the broader application ingress.
+  ai-portainer-agent:
+    driver: overlay
+    attachable: true
+    driver_opts:
+      encrypted: "true"
+  # Only the Gateway and the co-located socket proxy join this encrypted,
+  # non-attachable network.  It has no published port and is not a sandbox
+  # data network: sandbox containers use Docker's `none` network.

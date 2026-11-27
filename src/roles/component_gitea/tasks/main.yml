@@ -1,0 +1,28 @@
+---
+- name: Verify a readable backup before gitea publication
+  ansible.builtin.include_role:
+    name: backup
+  vars:
+    ai_stand_backup_component: gitea
+
+- name: Publish gitea
+  ansible.builtin.include_role:
+    name: swarm
+    tasks_from: publish
+  vars:
+    ai_stand_publication_scope: component
+    ai_stand_publication_name: gitea
+
+- name: Apply Gitea OAuth integration using the protected host settings
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -B
+      - "{{ ai_stand_runtime }}/components/gitea/maintenance.py"
+      - configure-authentik
+      - --installation
+      - "{{ ai_stand_profile.installation }}"
+      - --node-name
+      - "{{ ai_stand_profile.owners.gitea }}"
+  delegate_to: "{{ ai_stand_profile.owners.gitea }}"
+  changed_when: false

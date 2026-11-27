@@ -1,0 +1,48 @@
+llamacpp:
+  description: llama.cpp runtime state and downloaded model files on both GPU nodes
+  removeServicesAfterBackup:
+  - ai-stand_llamacpp01
+  - ai-stand_llamacpp02
+  services:
+  - name: ai-stand_llamacpp01
+    namespace: ai-stand
+    stopOrder: 10
+    nodeSlot: AI01
+  - name: ai-stand_llamacpp02
+    namespace: ai-stand
+    stopOrder: 10
+    nodeSlot: AI02
+  paths:
+  - nodeSlot: AI01
+    path: llamacpp-data/llamacpp01
+    mode: '0750'
+    uid: 10000
+    gid: 20000
+    create:
+    - models
+    - state
+  - nodeSlot: AI02
+    path: llamacpp-data/llamacpp02
+    mode: '0750'
+    uid: 10000
+    gid: 20000
+    create:
+    - models
+    - state
+  dependencies: []
+  reprepareStages:
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=operation NAME=llama-cpp-seed
+  - На владельце моделей @model_owner@ из @runtime@ выполнить seed_manager_evidence.py с --plan, затем с --write
+    и подтверждённым --plan-hash. Передать идентификатор установки @installation@, исходный live receipt, @storage@,
+    проверенный image ID и защищённый каталог доказательств.
+  - На том же узле применить bootstrap.py из model-catalog после успешного --plan. Использовать тот же live receipt,
+    свежие доказательства всех назначенных экземпляров, проверенный image ID и существующий защищённый каталог состояния
+    моделей.
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@
+  - make tests INSTALLATION=@installation@ SCOPE=component NAME=llama-cpp
+  reprepareNotes:
+  - Seed deployment only observes and refreshes evidence; it never starts or updates a model runtime.
+  - Bootstrap requires the exact live model receipt and fresh node-bound evidence. If either is unavailable, stop;
+    do not run maintenance.py apply.
+  - No model memory budget is configured. A first runtime may start only after the selected model, artifact, immutable
+    image, target node and GPU mapping are verified.

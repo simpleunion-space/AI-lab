@@ -1,0 +1,27 @@
+---
+- name: Verify a readable backup before agentgateway publication
+  ansible.builtin.include_role:
+    name: backup
+  vars:
+    ai_stand_backup_component: agentgateway
+
+- name: Prepare Agentgateway config and the local trust bundle
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -B
+      - "{{ ai_stand_runtime }}/components/agentgateway/prepare_host.py"
+      - --storage-root
+      - "{{ (ai_stand_profile.nodes[ai_stand_profile.owners.agentgateway].storage | default(ai_stand_profile.storage)).root }}"
+      - --certificate-domain
+      - "{{ ai_stand_profile.domains.certificate }}"
+  delegate_to: "{{ ai_stand_profile.owners.agentgateway }}"
+  changed_when: false
+
+- name: Publish agentgateway
+  ansible.builtin.include_role:
+    name: swarm
+    tasks_from: publish
+  vars:
+    ai_stand_publication_scope: component
+    ai_stand_publication_name: agentgateway

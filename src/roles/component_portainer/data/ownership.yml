@@ -1,0 +1,33 @@
+portainer:
+  description: Portainer server state and endpoint inventory
+  services:
+  - name: ai-stand_portainer
+    namespace: ai-stand
+    stopOrder: 10
+    nodeSlot: AI01
+  - name: ai-stand_portainer-agent
+    namespace: ai-stand
+    stopOrder: 20
+    nodeSlot: AI01
+  paths:
+  - nodeSlot: AI01
+    path: portainer-data/server
+    mode: '0750'
+    uid: 10000
+    gid: 20000
+  secretFilesToReset:
+  - authentik-portainer-client-secret
+  - portainer-admin-password
+  preserveSecretFiles:
+  - authentik-portainer-client-secret
+  - portainer-admin-password
+  dockerSecretsToRemove: []
+  dependencies:
+  - authentik
+  reprepareStages:
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=component NAME=portainer
+  - make ansible-apply INSTALLATION=@installation@ RELEASE_ROOT=@release_root@ SCOPE=reconcile NAME=portainer
+  - make tests INSTALLATION=@installation@ SCOPE=component NAME=portainer
+  reprepareNotes:
+  - After resetting Portainer data, first-admin initialization is manual through the Portainer UI; no component
+    maintenance CLI currently implements it.

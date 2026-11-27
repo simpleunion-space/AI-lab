@@ -1,0 +1,26 @@
+---
+- name: Apply the owned Swarm services
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -B
+      - "{{ ai_stand_runtime }}/runtime/entrypoint.py"
+      - scope
+      - --installation
+      - "{{ ai_stand_profile.installation }}"
+      - --scope
+      - "{{ ai_stand_publication_scope }}"
+      - --name
+      - "{{ ai_stand_publication_name }}"
+      - --run-id
+      - "{{ ai_stand_generated_run.stdout }}"
+  register: ai_stand_stage_result
+  changed_when: "'AI_STAND_CHANGED' in ai_stand_stage_result.stdout_lines"
+  environment:
+    AI_STAND_VERIFIED_DATABASE: "{{ ai_stand_verified_database | default('') }}"
+    AI_STAND_VERIFIED_ARCHIVE: "{{ ai_stand_verified_archive | default('') }}"
+    SSH_AUTH_SOCK: "{{ ai_stand_forwarded_agent.stdout }}"
+
+- name: Report the owned service result
+  ansible.builtin.debug:
+    var: ai_stand_stage_result.stdout_lines

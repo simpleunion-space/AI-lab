@@ -1,0 +1,15 @@
+---
+- name: Compile the selected inventory
+  ansible.builtin.set_fact:
+    ai_stand_context: >-
+      {{ hostvars | ai_stand_inventory(
+        groups,
+        hostvars[groups['swarm_deployer'] | first].inventory_dir,
+        ai_stand_release_root | default(None)) }}
+
+- name: Select the immutable runtime and operation
+  ansible.builtin.set_fact:
+    ai_stand_profile: "{{ ai_stand_context.profile }}"
+    ai_stand_runtime: "{{ ai_stand_context.profile.deployment.sourcePath }}"
+    ai_stand_selected_scope: "{{ ai_stand_scope | default('full', true) }}"
+    ai_stand_selected_name: "{{ ai_stand_name | default('', true) }}"

@@ -1,0 +1,14 @@
+---
+- name: Build and distribute images on the installation hosts
+  hosts: swarm_deployer
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Load installation settings
+      ansible.builtin.import_tasks: tasks/context.yml
+
+    - name: Build selected release images
+      ansible.builtin.include_role:
+        name: images
+      vars:
+        ai_stand_image_phase: build

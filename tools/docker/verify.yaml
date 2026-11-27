@@ -1,0 +1,19 @@
+name: "ai-lab"
+
+services:
+  verify:
+    build:
+      context: ../..
+      dockerfile: tools/docker/Dockerfile
+    working_dir: /workspace
+    network_mode: none
+    command: ["python", "-B", "tools/scripts/verify.py"]
+    environment:
+      INSTALLATION: ${INSTALLATION:-}
+      SCOPE: ${SCOPE:-full}
+      NAME: ${NAME:-}
+      RELEASE_ROOT: ${RELEASE_ROOT:-}
+    volumes:
+      - ../..:/workspace:ro
+    tmpfs:
+      - /workspace/.tmp

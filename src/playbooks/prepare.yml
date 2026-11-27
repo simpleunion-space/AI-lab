@@ -1,0 +1,85 @@
+---
+- name: Compile and package the inventory for preparation
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Load installation settings
+      ansible.builtin.import_tasks: tasks/context.yml
+
+    - name: Require an explicitly selected release and pinned MCP images
+      ansible.builtin.assert:
+        that:
+          - ai_stand_release_root is defined
+          - ai_stand_context.missing_mcp_images | length == 0
+        fail_msg: "Set RELEASE_ROOT and pin each MCP image by registry digest or local Docker image ID."
+
+    - name: Package source and inventory
+      ansible.builtin.include_role:
+        name: release
+        tasks_from: package
+
+- name: Prepare the designated Swarm manager before peers
+  hosts: swarm_deployer
+  gather_facts: false
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  environment:
+    DOCKER_HOST: unix:///var/run/docker.sock
+  vars:
+    ai_stand_context: "{{ hostvars['localhost'].ai_stand_context }}"
+    ai_stand_profile: "{{ hostvars['localhost'].ai_stand_profile }}"
+    ai_stand_runtime: "{{ hostvars['localhost'].ai_stand_runtime }}"
+    ai_stand_package: "{{ hostvars['localhost'].ai_stand_package }}"
+  tasks:
+    - name: Verify the imported MCP images before preparing hosts
+      ansible.builtin.include_role:
+        name: images
+        tasks_from: local_mcp
+      vars:
+        ai_stand_selected_scope: full
+
+    - name: Prepare the deployment manager
+      ansible.builtin.import_tasks: tasks/prepare_node.yml
+
+- name: Prepare the remaining Swarm hosts one at a time
+  hosts: ai_stand_nodes:!swarm_deployer
+  gather_facts: false
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  environment:
+    DOCKER_HOST: unix:///var/run/docker.sock
+  vars:
+    ai_stand_context: "{{ hostvars['localhost'].ai_stand_context }}"
+    ai_stand_profile: "{{ hostvars['localhost'].ai_stand_profile }}"
+    ai_stand_runtime: "{{ hostvars['localhost'].ai_stand_runtime }}"
+    ai_stand_package: "{{ hostvars['localhost'].ai_stand_package }}"
+  tasks:
+    - name: Prepare the next Swarm peer
+      ansible.builtin.import_tasks: tasks/prepare_node.yml
+
+- name: Prepare external images on their target nodes
+  hosts: swarm_deployer
+  gather_facts: false
+  become: true
+  environment:
+    DOCKER_HOST: unix:///var/run/docker.sock
+  vars:
+    ai_stand_context: "{{ hostvars['localhost'].ai_stand_context }}"
+    ai_stand_profile: "{{ hostvars['localhost'].ai_stand_profile }}"
+    ai_stand_runtime: "{{ hostvars['localhost'].ai_stand_runtime }}"
+  roles:
+    - role: images
+      ai_stand_image_phase: upstream
+
+- name: Remove the temporary release copy from the controller
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Remove the staging directory
+      ansible.builtin.file:
+        path: "{{ ai_stand_package.path }}"
+        state: absent

@@ -1,0 +1,70 @@
+---
+- name: Validate requested image phase
+  ansible.builtin.assert:
+    that:
+      - ai_stand_image_phase in ['upstream', 'build', 'verify']
+
+- name: Resolve image references from staged Compose and inventory placement
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -B
+      - "{{ ai_stand_runtime }}/tools/image_requirements.py"
+      - --scope
+      - "{{ ai_stand_selected_scope | default('full') if ai_stand_image_phase == 'verify' else 'full' }}"
+      - "--name={{ ai_stand_selected_name | default('') }}"
+      - --inventory-sha256
+      - "{{ ai_stand_profile | to_json(sort_keys=true, ensure_ascii=false, separators=[',', ':']) | hash('sha256') }}"
+  environment:
+    DOCKER_HOST: unix:///var/run/docker.sock
+    DOCKER_CONTEXT: ""
+  register: ai_stand_images_output
+  changed_when: false
+
+- name: Record the image requirements for the current operation
+  ansible.builtin.set_fact:
+    ai_stand_image_requirements: "{{ ai_stand_images_output.stdout | from_json }}"
+
+- name: Prepare external image references on target hosts
+  ansible.builtin.include_tasks: upstream.yml
+  loop: "{{ ai_stand_image_requirements | selectattr('external', 'equalto', true) | list }}"
+  loop_control:
+    loop_var: ai_stand_required_image
+    label: "{{ ai_stand_required_image.node }}: {{ ai_stand_required_image.ref }}"
+  when: ai_stand_image_phase == 'upstream'
+
+- name: Build and distribute the required local images
+  ansible.builtin.include_tasks: build.yml
+  when: ai_stand_image_phase == 'build'
+
+- name: Verify image references on all selected placement nodes
+  ansible.builtin.command:
+    argv:
+      - docker
+      - --host
+      - unix:///var/run/docker.sock
+      - image
+      - inspect
+      - --format
+      - "{% raw %}{{.Id}}{% endraw %}"
+      - "{{ ai_stand_required_image.ref }}"
+  delegate_to: "{{ ai_stand_required_image.node }}"
+  register: ai_stand_required_inspect
+  changed_when: false
+  failed_when: ai_stand_required_inspect.rc != 0 or not ai_stand_required_inspect.stdout is match('^sha256:[a-f0-9]{64}$')
+  loop: "{{ ai_stand_image_requirements }}"
+  loop_control:
+    loop_var: ai_stand_required_image
+    label: "{{ ai_stand_required_image.node }}: {{ ai_stand_required_image.ref }}"
+  when: ai_stand_image_phase == 'verify'
+
+- name: Compare image IDs for each locally built reference on its target hosts
+  ansible.builtin.assert:
+    that: >-
+      ai_stand_required_inspect.results | selectattr('ai_stand_required_image.ref', 'equalto', ai_stand_own_ref)
+      | map(attribute='stdout') | unique | length == 1
+    fail_msg: "The locally built image reference differs across its target nodes: {{ ai_stand_own_ref }}"
+  loop: "{{ ai_stand_image_requirements | rejectattr('external', 'equalto', true) | map(attribute='ref') | unique | list }}"
+  loop_control:
+    loop_var: ai_stand_own_ref
+  when: ai_stand_image_phase == 'verify'

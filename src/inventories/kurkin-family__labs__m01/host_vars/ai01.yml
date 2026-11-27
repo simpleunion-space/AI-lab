@@ -1,0 +1,22 @@
+ansible_host: 10.20.0.200
+ansible_user: setup
+ai_stand_host:
+  hostname: ai01.m01.labs.kurkin-family.ru
+  swarm_name: ai01.m01.labs.kurkin-family.ru
+  platform: linux
+  labels:
+    ai-stand.authentik: true
+    ai-stand.agentgateway: true
+    ai-stand.gitea: true
+    ai-stand.openwebui: true
+    ai-stand.portainer: true
+    ai-stand.reconcile-host: true
+    ai-stand.ingress: true
+    ai-stand.llamacpp01: true
+  ownership_slots:
+  - AI01
+  gpu:
+    accelerator: amd
+    device: card1
+    pci: 0000:c5:00.0
+    architecture: gfx1151

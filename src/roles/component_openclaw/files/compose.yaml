@@ -1,0 +1,307 @@
+# Component definition; service names and specifications retain the existing ai-stand stack contract.
+x-common-environment: &common-environment
+  HOME: /home/ai
+  IM_GID: "20000"
+  IM_TZ: "${IM_TZ:?IM_TZ is required}"
+  IM_UID: "10000"
+
+x-model-environment: &model-environment
+  # Consumer settings are backend-neutral; model files stay in the runtime.
+  OPENCLAW_CHAT_MODEL_ID: ${LLAMACPP_CHAT_MODEL_ID:-qwen/qwen3-1.7b}
+  OPENCLAW_CHAT_MODEL_SOURCE: ${LLAMACPP_CHAT_MODEL_SOURCE:-qwen/qwen3-1.7b@q4_k_m}
+  OPENCLAW_CHAT_CONTEXT_LENGTH: ${LLAMACPP_CHAT_CONTEXT_LENGTH:-8192}
+  OPENCLAW_MAX_TOKENS: ${OPENCLAW_MAX_TOKENS:-4096}
+
+x-openclaw-environment: &openclaw-environment
+  <<: [*common-environment, *model-environment]
+  # OPENCLAW_GATEWAY_TOKEN comes from a mounted Docker secret via an
+  # entrypoint-side shim (docker/openclaw/entrypoint.sh reads
+  # OPENCLAW_GATEWAY_TOKEN_FILE and exports the real var before init.mjs
+  # runs), not a plain env var - see the openclaw-gateway service's
+  # `secrets:` block below.
+  OPENCLAW_GATEWAY_TOKEN_FILE: /run/secrets/ai-stand-openclaw-gateway-token
+  # Same _FILE indirection as OPENCLAW_GATEWAY_TOKEN above, and for the same
+  # reason: init.mjs's required() throws on empty, so this cannot be a
+  # deferred plain env var (see ensure_ai_stand_secrets()'s comment on this
+  # secret in the Authentik host maintenance command).
+  AGENTGATEWAY_TOKEN_FILE: /run/secrets/ai-stand-agentgateway-openclaw-token
+  AI_WRITABLE_PATHS: /home/ai
+  NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt
+  OPENCLAW_CONFIG_PATH: /home/ai/.openclaw/openclaw.json
+  OPENCLAW_DISABLE_BONJOUR: "1"
+  OPENCLAW_DOCKER_SANDBOX_IMAGE: ${OPENCLAW_DOCKER_SANDBOX_IMAGE:-openclaw-sandbox:bookworm-slim}
+  OPENCLAW_GATEWAY_PORT: "18789"
+  OPENCLAW_HOME: /home/ai
+  # Goes through agentgateway, not llama.cpp directly, using OpenClaw's
+  # dedicated service bearer token (see agentgateway/config.yaml).
+  OPENCLAW_AGENTGATEWAY_BASE_URL: http://agentgateway:4000/v1
+  # Optional user-scoped read-only MCP integrations. They stay disabled until
+  # an installation supplies a complete external-account inventory; init.mjs
+  # then adds only these four managed entries and preserves user MCP entries.
+  OPENCLAW_READONLY_MCP_ENABLED: "0"
+  OPENCLAW_READONLY_MCP_BASE_URL: "https://${AGENTGATEWAY_HOST:?AGENTGATEWAY_HOST is required}"
+  OPENCLAW_READONLY_MCP_PATH_PREFIX: /mcp/work
+  # Legacy shared-Gateway settings retained only while that service is still
+  # part of an installation transition. Personal bot settings are reconciled
+  # from each owner's Authentik attributes by the ai02 OpenClaw cycle.
+  OPENCLAW_TELEGRAM_ALLOW_FROM: ""
+  # These values are not used by personal Gateway services.
+  OPENCLAW_TELEGRAM_OWNER_IDS: ""
+  OPENCLAW_TELEGRAM_GROUPS: ""
+  # Installation profiles opt in with OPENCLAW_LANCEDB_ENABLED=1 and provide
+  # the profiled model id/dimensions. Keeping this generic default disabled
+  # avoids changing an existing persistent memory index during generic deploy
+  # before model-apply has installed the installation-specific profile.
+  OPENCLAW_LANCEDB_ENABLED: ${OPENCLAW_LANCEDB_ENABLED:-0}
+  OPENCLAW_LANCEDB_DB_PATH: ${OPENCLAW_LANCEDB_DB_PATH:-/home/ai/.openclaw/memory/lancedb}
+  OPENCLAW_LANCEDB_EMBEDDING_MODEL: ${LLAMACPP_EMBEDDING_MODEL_ID:-qwen3-embedding-0.6b}
+  OPENCLAW_LANCEDB_EMBEDDING_DIMENSIONS: ${LLAMACPP_EMBEDDING_DIMENSIONS:-1024}
+  OPENCLAW_LANCEDB_PLUGIN_VERSION: "2026.11.10"
+  # Codex is a managed OpenClaw plugin, not a standalone ai-stand service.
+  # entrypoint.sh installs this pinned version before init.mjs configures it.
+  OPENCLAW_CODEX_PLUGIN_VERSION: "2026.11.10"
+  # Keep the generic installation conservative. Installation profiles may
+  # explicitly select "autonomous" for Codex tasks that are confined to the
+  # OpenClaw runtime and its policy-limited Docker sandbox backend.
+  # The Gateway uses Docker-out-of-Docker only through the dedicated
+  # socket-proxy service below.  Do not replace this TCP endpoint with a
+  # /var/run/docker.sock bind: the proxy is the policy boundary and the sole
+  # component that can open the host socket.
+  DOCKER_HOST: tcp://docker-socket-proxy-openclaw:2375
+  # One model request may spend a long time on local prefill, reasoning, or
+  # streaming. init.mjs writes this to models.providers.agentgateway.timeoutSeconds.
+  OPENCLAW_PROVIDER_TIMEOUT_SECONDS: "86400"
+  OPENCLAW_PUBLIC_ORIGIN: "https://${OPENCLAW_HOST:?OPENCLAW_HOST is required}"
+  # Opt-in only after the installation has configured a trusted Authentik
+  # forward-auth proxy.  Token authentication remains the generic default;
+  # init.mjs refuses to enable trusted-proxy mode without this explicit flag.
+  OPENCLAW_AUTHENTIK_TRUSTED_PROXY_ENABLED: "0"
+  OPENCLAW_STATE_DIR: /home/ai/.openclaw
+  OPENCLAW_TRUSTED_PROXIES: 127.0.0.1,::1
+  OPENCLAW_WORKSPACE_DIR: /home/ai/.openclaw/workspace
+  TERM: xterm-256color
+
+x-ai-security: &ai-security
+  cap_drop:
+    - ALL
+  cap_add:
+    - CHOWN
+    - DAC_OVERRIDE
+    - SETGID
+    - SETUID
+  security_opt:
+    - no-new-privileges:true
+
+x-ai-update: &ai-update
+  parallelism: 1
+  delay: 10s
+  failure_action: rollback
+  monitor: 3h5m
+  order: stop-first
+
+x-ai-rollback: &ai-rollback
+  parallelism: 1
+  delay: 10s
+  monitor: 3h5m
+  order: stop-first
+
+# llamacpp01, llamacpp02 and openclaw-gateway get their active model swapped out-of-band by
+# apply-model-profile.sh's model-apply (a docker service update after the
+# fact, not a compose-declared value) - a large model can legitimately keep
+# crash-looping for a while under real load without that meaning the *update*
+# itself was bad. failure_action: rollback would otherwise silently revert
+# a model selection back to whatever was running before model-apply (observed
+# 2026-09-05: looks exactly like "restarting the container switched back to
+# the small model"). continue + the services' own restart_policy just keeps
+# retrying with the current (large) model instead.
+x-ai-update-no-rollback: &ai-update-no-rollback
+  parallelism: 1
+  delay: 10s
+  failure_action: continue
+  monitor: 3h5m
+  order: stop-first
+
+services:
+  openclaw-gateway:
+    <<: *ai-security
+    # CAP_FOWNER: the openclaw CLI's own state/db layer tries to (re-)harden permissions on its
+    # sqlite files on every invocation. The running gateway process (uid 10000 via gosu, owns its
+    # own files) never needs this, but a manual `docker exec` (which lands as uid 0 with no path
+    # through the entrypoint's gosu step) does — without CAP_FOWNER, root can't chmod files it
+    # doesn't own, so every CLI invocation via manual exec logs a non-fatal EPERM warning.
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
+      - FOWNER
+    image: ${OPENCLAW_IMAGE:?OPENCLAW_IMAGE is required}
+    environment: *openclaw-environment
+    secrets:
+      - source: ai-stand-openclaw-gateway-token
+        target: ai-stand-openclaw-gateway-token
+        mode: 0444
+      - source: ai-stand-agentgateway-openclaw-token
+        target: ai-stand-agentgateway-openclaw-token
+        mode: 0444
+    volumes:
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/openclaw-data/gateway
+        target: /home/ai
+      # Sandbox workspaces are a narrowly scoped persistent mount.  The
+      # nested target deliberately shadows only this child of the Gateway
+      # home; Docker must inspect this Gateway container to reuse it in each
+      # sibling sandbox runtime.
+      - type: bind
+        source: ${STORAGE_ROOT:?STORAGE_ROOT is required}/openclaw-data/sandboxes
+        target: /home/ai/.openclaw/sandboxes
+    ports:
+      - target: 18789
+        published: 18789
+        protocol: tcp
+        mode: host
+    networks:
+      ai-core:
+        aliases:
+          - openclaw
+          - openclaw-gateway
+      ai-openclaw-docker-control: {}
+    # OpenClaw reserves 330 seconds for a graceful Gateway drain. A shorter
+    # Swarm grace period sends SIGKILL while its SQLite owner lease is active;
+    # the replacement then correctly refuses the still-owned state directory.
+    # Keep a small margin above that internal budget.
+    stop_grace_period: 6m
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - --fail
+        - --silent
+        - --show-error
+        - http://127.0.0.1:18789/healthz
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      # A newly reset Gateway must install managed Codex/LanceDB packages into
+      # its empty persistent state before it can bind the health endpoint. The
+      # previous five-minute grace period let Swarm terminate that first install
+      # mid-flight and retry it forever. This is only initial health-check
+      # grace; normal check interval, timeout and retry behaviour are unchanged.
+      start_period: 15m
+    deploy:
+      mode: replicated
+      replicas: ${OPENCLAW_LEGACY_GATEWAY_REPLICAS:-1}
+      placement:
+        constraints:
+          - node.labels.ai-stand.openclaw == true
+      restart_policy:
+        condition: any
+        delay: 10s
+      update_config: *ai-update-no-rollback
+      rollback_config: *ai-rollback
+
+  # Docker-out-of-Docker policy boundary for the Gateway.  The proxy is the
+  # only service with access to the raw host socket.  Its network is private
+  # to OpenClaw and it must stay co-located with the Gateway on ai02.
+  docker-socket-proxy-openclaw:
+    image: ${DOCKER_SOCKET_PROXY_IMAGE:-ghcr.io/tecnativa/docker-socket-proxy:lts@sha256:be1ac64f33bd82043beb504822a17ba6b71668ea1ad7cf51a9a01d27bb7ab047}
+    environment:
+      CONTAINERS: "1"
+      IMAGES: "1"
+      NETWORKS: "1"
+      VOLUMES: "1"
+      EXEC: "1"
+      INFO: "1"
+      POST: "1"
+      ALLOW_START: "1"
+      ALLOW_STOP: "1"
+      # Explicitly deny Docker control-plane and credential APIs.  Do not
+      # rely on image defaults for this boundary.
+      AUTH: "0"
+      BUILD: "0"
+      COMMIT: "0"
+      CONFIGS: "0"
+      NODES: "0"
+      PLUGINS: "0"
+      SECRETS: "0"
+      SERVICES: "0"
+      SWARM: "0"
+      SYSTEM: "0"
+      TASKS: "0"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        read_only: true
+      - type: tmpfs
+        target: /var/lib/haproxy
+        tmpfs:
+          size: 1048576
+          mode: 0o755
+      # HAProxy writes /run/haproxy.pid even with an immutable rootfs.
+      - type: tmpfs
+        target: /run
+        tmpfs:
+          size: 1048576
+          mode: 0o755
+      # The upstream entrypoint renders its generated HAProxy configuration
+      # at /tmp/haproxy.cfg; keep the immutable root filesystem while giving
+      # it only that transient write location.
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          size: 1048576
+          mode: 0o1777
+    networks:
+      ai-openclaw-docker-control:
+        aliases: [docker-socket-proxy-openclaw]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:2375/_ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      mode: replicated
+      replicas: ${OPENCLAW_LEGACY_GATEWAY_REPLICAS:-1}
+      placement:
+        constraints: [node.labels.ai-stand.openclaw == true]
+      restart_policy: { condition: any, delay: 5s }
+      update_config: *ai-update
+      rollback_config: *ai-rollback
+
+
+networks:
+  ai-core:
+    driver: overlay
+    attachable: true
+    driver_opts:
+      encrypted: "true"
+  ai-openclaw-docker-control:
+    driver: overlay
+    attachable: false
+    internal: true
+    driver_opts:
+      encrypted: "true"
+
+  ai-openclaw-route-config:
+    driver: overlay
+    attachable: false
+    internal: true
+    driver_opts:
+      encrypted: "true"
+  ai-openclaw-model-access:
+    driver: overlay
+    attachable: false
+    internal: true
+    driver_opts:
+      encrypted: "true"
+
+secrets:
+  ai-stand-openclaw-gateway-token:
+    external: true
+  ai-stand-agentgateway-openclaw-token:
+    external: true

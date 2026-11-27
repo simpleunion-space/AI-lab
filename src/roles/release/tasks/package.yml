@@ -1,0 +1,43 @@
+---
+- name: Create the project temporary directory
+  ansible.builtin.file:
+    path: "{{ playbook_dir }}/../../.tmp"
+    state: directory
+    mode: "0700"
+
+- name: Allocate a staging directory inside the project
+  ansible.builtin.tempfile:
+    path: "{{ playbook_dir }}/../../.tmp"
+    prefix: ai-stand-
+    state: directory
+  register: ai_stand_package
+
+- name: Write compiled runtime configuration and ownership
+  ansible.builtin.copy:
+    dest: "{{ ai_stand_package.path }}/{{ item.name }}.json"
+    content: "{{ item.value | to_nice_json }}"
+    mode: "0600"
+  loop:
+    - {name: deployment, value: "{{ ai_stand_profile }}"}
+    - {name: ownership, value: "{{ ai_stand_context.ownership }}"}
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+- name: Assemble an immutable release from role assets
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - -B
+      - "{{ role_path }}/files/package_release.py"
+      - --repository
+      - "{{ playbook_dir }}/../.."
+      - --deployment
+      - "{{ ai_stand_package.path }}/deployment.json"
+      - --ownership
+      - "{{ ai_stand_package.path }}/ownership.json"
+      - --output
+      - "{{ ai_stand_package.path }}/release"
+      - --archive
+      - "{{ ai_stand_package.path }}/release.tar.gz"
+  changed_when: false
